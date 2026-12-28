@@ -15,10 +15,10 @@ backend/models.py | ChartInfo.key() | 返回 "platform:chart_key" 唯一标识 |
 backend/models.py | SongRecord.to_dict() | 记录转字典（CSV/JSON） | storage, routes | 无 | self | dict | 已实现
 backend/models.py | SongRecord.from_dict(data) | 字典还原记录 | storage, cleaner | 无 | dict | SongRecord | 已实现
 backend/models.py | CrawlResult.to_dict() | 抓取结果转字典 | routes.post_crawl | 无 | self | dict | 已实现
-backend/adapters/base.py | default_headers(user_agent) | 构造默认请求头 | fetch_json, 各 adapter | 无 | str | dict | 待商谈
-backend/adapters/base.py | fetch_json(url, params, headers, retries, delay, timeout) | 带重试 JSON GET | adapters/*.fetch_chart | requests, mlnlog | 见签名 | dict | 待商谈
-backend/adapters/base.py | RankAdapter.list_charts(self) | 返回该平台榜单 ChartInfo 列表 | registry.list_all_charts | 无 | self | list[ChartInfo] | 待商谈
-backend/adapters/base.py | RankAdapter.fetch_chart(self, chart_key) | 抓指定榜单→SongRecord 列表 | crawler.crawl_one | 无 | str | list[SongRecord] | 待商谈
+backend/adapters/base.py | default_headers(user_agent) | 构造默认请求头 | fetch_json, 各 adapter | 无 | str | dict | 已实现
+backend/adapters/base.py | fetch_json(url, params, headers, retries, delay, timeout) | 带重试 JSON GET | adapters/*.fetch_chart | requests, mlnlog | 见签名 | dict | 已实现
+backend/adapters/base.py | RankAdapter.list_charts(self) | 返回该平台榜单 ChartInfo 列表 | registry.list_all_charts | 无 | self | list[ChartInfo] | 已实现（基类抛 NotImplementedError）
+backend/adapters/base.py | RankAdapter.fetch_chart(self, chart_key) | 抓指定榜单→SongRecord 列表 | crawler.crawl_one | 无 | str | list[SongRecord] | 已实现（基类抛 NotImplementedError）
 backend/adapters/qq.py | QQAdapter.list_charts() | QQ音乐可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 待商谈
 backend/adapters/qq.py | QQAdapter.fetch_chart(chart_key) | 抓 QQ音乐指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 待商谈
 backend/adapters/netease.py | NeteaseAdapter.list_charts() | 网易云可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 待商谈
