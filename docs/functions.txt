@@ -19,12 +19,12 @@ backend/adapters/base.py | default_headers(user_agent) | 构造默认请求头 |
 backend/adapters/base.py | fetch_json(url, params, headers, retries, delay, timeout) | 带重试 JSON GET | adapters/*.fetch_chart | requests, mlnlog | 见签名 | dict | 已实现
 backend/adapters/base.py | RankAdapter.list_charts(self) | 返回该平台榜单 ChartInfo 列表 | registry.list_all_charts | 无 | self | list[ChartInfo] | 已实现（基类抛 NotImplementedError）
 backend/adapters/base.py | RankAdapter.fetch_chart(self, chart_key) | 抓指定榜单→SongRecord 列表 | crawler.crawl_one | 无 | str | list[SongRecord] | 已实现（基类抛 NotImplementedError）
-backend/adapters/qq.py | QQAdapter.list_charts() | QQ音乐可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 待商谈
-backend/adapters/qq.py | QQAdapter.fetch_chart(chart_key) | 抓 QQ音乐指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 待商谈
-backend/adapters/netease.py | NeteaseAdapter.list_charts() | 网易云可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 待商谈
-backend/adapters/netease.py | NeteaseAdapter.fetch_chart(chart_key) | 抓网易云指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 待商谈
-backend/adapters/kugou.py | KugouAdapter.list_charts() | 酷狗可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 待商谈
-backend/adapters/kugou.py | KugouAdapter.fetch_chart(chart_key) | 抓酷狗指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 待商谈
+backend/adapters/qq.py | QQAdapter.list_charts() | QQ音乐可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 已实现
+backend/adapters/qq.py | QQAdapter.fetch_chart(chart_key) | 抓 QQ音乐指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 已实现
+backend/adapters/netease.py | NeteaseAdapter.list_charts() | 网易云可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 已实现
+backend/adapters/netease.py | NeteaseAdapter.fetch_chart(chart_key) | 抓网易云指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 已实现
+backend/adapters/kugou.py | KugouAdapter.list_charts() | 酷狗可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 已实现
+backend/adapters/kugou.py | KugouAdapter.fetch_chart(chart_key) | 抓酷狗指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 已实现
 backend/services/registry.py | get_adapters() | 返回 {platform: adapter} | list_all_charts, resolve_charts, crawler | QQAdapter, NeteaseAdapter, KugouAdapter | 无 | dict | 待商谈
 backend/services/registry.py | list_all_charts() | 汇总三家全部榜单 | routes.get_charts | get_adapters, adapter.list_charts | 无 | list[ChartInfo] | 待商谈
 backend/services/registry.py | resolve_charts(selected) | 解析勾选 key → (platform, chart_key) 列表 | routes.post_crawl, crawler.crawl_charts | get_adapters, mlnlog | list[str]\|None | list[tuple[str,str]] | 待商谈
