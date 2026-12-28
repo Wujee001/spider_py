@@ -60,6 +60,7 @@
             :loading="rankingsLoading"
             :error="rankingsError"
             :selected-title="selectedSong"
+            :selected-artist="selectedArtist"
             @select-song="handleSelectSong"
           />
         </section>
@@ -77,8 +78,16 @@
             <RankBarChart :records="rankings.records" />
           </section>
           <section class="card">
-            <h2 class="card-title">单曲历史趋势{{ selectedSong ? ' · ' + selectedSong : '' }}</h2>
-            <TrendLineChart :points="trendPoints" :loading="trendLoading" />
+            <h2 class="card-title">
+              近 {{ trendDays }} 天名次趋势{{ selectedSong ? ' · ' + selectedSong + (selectedArtist ? ' - ' + selectedArtist : '') : '' }}
+            </h2>
+            <TrendLineChart
+              v-model:days="trendDays"
+              :points="trendPoints"
+              :loading="trendLoading"
+              :note="trendNote"
+              :has-selection="Boolean(selectedSong)"
+            />
           </section>
         </div>
 
@@ -115,8 +124,11 @@ const crawling = ref(false)
 const crawlNotice = ref('')
 const globalError = ref('')
 const selectedSong = ref('')
+const selectedArtist = ref('')
+const trendDays = ref(7)
 const trendPoints = ref([])
 const trendLoading = ref(false)
+const trendNote = ref('')
 const compareRefresh = ref(0)
 
 const selectedChartInfos = computed(() =>
@@ -203,27 +215,44 @@ async function handleUpdate() {
   }
 }
 
-async function handleSelectSong(record) {
-  if (!activeChart.value) return
-  selectedSong.value = record.title
+async function loadTrend() {
+  if (!activeChart.value || !selectedSong.value) return
   trendLoading.value = true
+  trendNote.value = ''
   try {
     const data = await api.getTrend({
       platform: activeChart.value.platform,
       chart_key: activeChart.value.chart_key,
-      title: record.title,
+      title: selectedSong.value,
+      artist: selectedArtist.value,
+      days: trendDays.value,
     })
     trendPoints.value = data.points || []
+    trendNote.value = data.note || ''
   } catch (e) {
     trendPoints.value = []
+    trendNote.value = e?.response?.data?.error || e.message || '趋势数据加载失败'
   } finally {
     trendLoading.value = false
   }
 }
 
+async function handleSelectSong(record) {
+  if (!activeChart.value) return
+  selectedSong.value = record.title
+  selectedArtist.value = record.artist || ''
+  await loadTrend()
+}
+
+watch(trendDays, () => {
+  if (selectedSong.value) loadTrend()
+})
+
 watch(activeKey, () => {
   selectedSong.value = ''
+  selectedArtist.value = ''
   trendPoints.value = []
+  trendNote.value = ''
   trendLoading.value = false
   loadRankings()
 })

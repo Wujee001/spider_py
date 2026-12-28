@@ -36,7 +36,7 @@ export async function getRankings(params) {
   return data
 }
 
-// 单曲趋势：GET /api/trend?platform=&chart_key=&title= → { platform, chart_key, title, total, points }
+// 单曲趋势：GET /api/trend?platform=&chart_key=&title=&artist=&days= → { platform, chart_key, title, artist, days, total, note, points:[{date,fetched_at,rank,source}] }
 export async function getTrend(params) {
   const { data } = await http.get('/trend', { params })
   return data

@@ -13,7 +13,7 @@
 - **抓取健壮性**：统一超时、重试、请求间隔与自定义 User-Agent；单个榜单失败不影响其他榜单，错误汇总返回
 - **清洗与去重**：空白规整、空标题丢弃、同榜同名去重、按名次稳定排序并连续重编号
 - **CSV 历史数据**：每次抓取追加写入 `data/rankings.csv`（平台、榜单、名次、歌曲、歌手、分数、抓取时间、批次号）
-- **可视化分析**：ECharts 绘制 Top10 柱状图、单曲历史名次趋势折线、三平台同曲对比柱状图
+- **可视化分析**：ECharts 绘制 Top10 柱状图、单曲近 7/14/30 天按日名次趋势折线（QQ/酷狗缺失日期按需抓平台历史，网易云仅本地快照，缺失日期留空）、三平台同曲对比柱状图
 - **AI 榜单问答**：基于当前榜单 + 三平台全库检索（按问题匹配歌手/歌名命中的榜单名次，并附各榜榜首速览）与用户多轮对话，可问榜首、歌曲名次、某位歌手在哪些榜单上榜、各平台榜首对比等；未配置密钥返回 402，不做本地兜底
 - **统一日志**：项目自研分级日志模块 `logs/mlnlog.py`，支持彩色控制台输出与文件持久化
 
@@ -48,6 +48,8 @@ flowchart LR
 ```
 
 **数据流**：前端勾选榜单 → `POST /api/crawl` → `registry` 解析选择 → 各适配器抓取 → `cleaner` 清洗 → `storage` 追加写入 CSV → 返回 `batch_id / fetched_at / total / per_chart / errors` → 前端刷新榜单、图表与问答。
+
+趋势图通过 `GET /api/trend` 读取按歌名+歌手过滤的本地快照；QQ/酷狗在近 30 天内缺失日期按需查询平台历史榜单并合并返回，网易云仅展示本地快照。
 
 ## 目录结构
 
@@ -142,7 +144,7 @@ LLM_TIMEOUT=30
 | GET | `/api/charts` | 无 | 三平台全部榜单列表 `{charts, total}` |
 | POST | `/api/crawl` | `{"charts": ["qq:hot"]}` | 抓取所选榜单并写入 CSV |
 | GET | `/api/rankings` | `platform`, `chart_key` | 某榜最新一批数据与统计摘要 |
-| GET | `/api/trend` | `platform`, `chart_key`, `title` | 单曲历史名次序列 |
+| GET | `/api/trend` | `platform`, `chart_key`, `title`, `artist?`, `days?` | 单曲近 days 天（默认 7）按日名次序列；传 `artist` 时按歌名+歌手匹配避免同名串数据；QQ/酷狗近 30 天缺失日期按需抓平台历史，网易云仅本地快照；返回 `note` 与每点 `source`（local/history/null） |
 | GET | `/api/compare` | `batch_id?`, `min_platforms?` | 跨平台同曲对比（默认至少 2 个平台） |
 | GET | `/api/status` | 无 | 最新数据更新时间 |
 | POST | `/api/chat` | `{"platform","chart_key","messages":[{"role":"user","content":"..."}]}` | 当前榜单 + 全库检索的多轮问答 |
@@ -152,6 +154,7 @@ LLM_TIMEOUT=30
 ```cmd
 curl "http://127.0.0.1:5000/api/charts"
 curl "http://127.0.0.1:5000/api/rankings?platform=qq&chart_key=hot"
+curl "http://127.0.0.1:5000/api/trend?platform=qq&chart_key=hot&title=%E6%88%91%E4%B8%8D%E9%9A%BE%E8%BF%87&artist=%E5%AD%99%E7%87%95%E5%A7%BF&days=7"
 curl -X POST "http://127.0.0.1:5000/api/chat" -H "Content-Type: application/json" -d "{\"platform\":\"qq\",\"chart_key\":\"hot\",\"messages\":[{\"role\":\"user\",\"content\":\"榜首是谁？\"}]}"
 curl -X POST "http://127.0.0.1:5000/api/crawl" -H "Content-Type: application/json" -d "{\"charts\":[\"qq:hot\"]}"
 ```
@@ -160,11 +163,12 @@ curl -X POST "http://127.0.0.1:5000/api/crawl" -H "Content-Type: application/jso
 
 - **CSV 字段**：`platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id`
 - **日志**：`logs/mln_spider.log`，记录抓取开始/结束、单榜失败、清洗结果、写入条数、问答调用情况
-- **测试**：`tests/` 覆盖清洗、存储、分析、全库检索、问答与接口层，共 14 个用例
+- **测试**：`tests/` 覆盖清洗、存储、分析、历史回填、全库检索、问答与接口层，共 19 个用例
 
 ## 说明与边界
 
 - 仅抓取各平台公开榜单接口，不做登录态、付费曲目或代理池
+- 网易云无公开历史榜单接口，其趋势图只基于本地历史快照；QQ 周榜按周更新，近 7 天通常只落到 1 个更新日
 - 仅本机运行（`127.0.0.1`），不做云端部署与定时抓取
 - 可视化全部使用 ECharts，未使用 matplotlib
 

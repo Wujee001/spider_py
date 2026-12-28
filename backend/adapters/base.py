@@ -145,3 +145,20 @@ class RankAdapter:
             AdapterError: 抓取失败或 chart_key 非法时（由子类抛出）。
         """
         raise NotImplementedError("%s 未实现 fetch_chart()" % type(self).__name__)
+
+    def fetch_song_history(
+        self,
+        chart_key: str,
+        title: str,
+        days: int = 7,
+        skip_dates: Optional[set[str]] = None,
+        artist: Optional[str] = None,
+    ) -> dict[str, int]:
+        """按需抓取某首歌近 days 天的平台历史名次（{YYYY-MM-DD: rank}）。
+
+        调用者: api/routes.py :: get_trend
+        约定: 平台没有历史榜单接口时返回 {}（如网易云）；不写 CSV；
+              已有本地快照的日期可由调用方传入 skip_dates 跳过；
+              artist 非空时需同时匹配歌名与歌手，避免同名不同歌手串数据。
+        """
+        return {}

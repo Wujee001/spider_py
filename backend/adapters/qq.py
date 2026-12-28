@@ -15,6 +15,7 @@ QQ音乐榜单适配器
 
 """
 
+from datetime import date, timedelta
 from typing import Optional
 
 from mlnlog import MLN_LOG_ERROR, MLN_LOG_INFO, MLN_LOG_WARN
@@ -22,6 +23,7 @@ from mlnlog import MLN_LOG_ERROR, MLN_LOG_INFO, MLN_LOG_WARN
 from backend.adapters.base import AdapterError, RankAdapter, default_headers, fetch_json
 from backend.config import RequestConfig
 from backend.models import ChartInfo, SongRecord
+from backend.services.cleaner import normalize_text
 
 # ==============================================================================
 # 接口常量（实测 2026-12-28）
@@ -85,6 +87,177 @@ class QQAdapter(RankAdapter):
             ChartInfo(platform=self.platform, chart_key=chart_key, chart_name=chart_name)
             for _top_id, chart_key, chart_name in QQ_CHARTS
         ]
+
+    def _fetch_history_page(
+        self,
+        top_id: int,
+        date_param: str,
+        offset: int,
+        headers: dict[str, str],
+    ) -> dict:
+        """请求指定日期/期数的 QQ 榜单页面（供历史趋势按需抓取使用）。"""
+        params = {
+            "topid": top_id,
+            "format": "json",
+            "inCharset": "utf8",
+            "outCharset": "utf-8",
+            "notice": 0,
+            "platform": "yqq.json",
+            "needNewCode": 0,
+            "uin": 0,
+            "tpl": 3,
+            "page": "detail",
+            "type": "top",
+            "song_begin": offset,
+            "song_num": PAGE_SIZE,
+            "g_tk": 5381,
+            "date": date_param,
+        }
+        return fetch_json(
+            LIST_URL,
+            params=params,
+            headers=headers,
+            retries=self._req.retries,
+            delay=self._req.delay,
+            timeout=self._req.timeout,
+        )
+
+    def _find_history_rank(
+        self,
+        top_id: int,
+        date_param: str,
+        headers: dict[str, str],
+        target_title: str,
+        target_artist: Optional[str] = None,
+    ) -> tuple[Optional[int], Optional[str]]:
+        """在指定日期/期数榜单中按歌名（及可选歌手）查排名，返回 (rank, update_time)。"""
+        offset = 0
+        total = 0
+        for _ in range(MAX_PAGES):
+            data = self._fetch_history_page(top_id, date_param, offset, headers)
+            if (
+                not isinstance(data, dict)
+                or data.get("code") != 0
+                or not isinstance(data.get("songlist"), list)
+            ):
+                return None, None
+            if offset == 0:
+                try:
+                    total = int(data.get("total_song_num") or 0)
+                except (TypeError, ValueError):
+                    total = 0
+            update_time = str(data.get("update_time") or "")[:10] or None
+            items = data.get("songlist") or []
+            if not items:
+                return None, update_time
+            for index, item in enumerate(items):
+                song = item.get("data") if isinstance(item, dict) else None
+                if not isinstance(song, dict):
+                    continue
+                name = normalize_text(str(song.get("songname") or ""))
+                if name.lower() != target_title:
+                    continue
+                if target_artist:
+                    singers = [
+                        normalize_text(str(s.get("name") or ""))
+                        for s in (song.get("singer") or [])
+                        if isinstance(s, dict)
+                    ]
+                    artist = "/".join(s for s in singers if s).lower()
+                    if artist != target_artist:
+                        continue
+                return offset + index + 1, update_time
+            offset += len(items)
+            if len(items) < PAGE_SIZE or not total or offset >= total:
+                break
+        return None, None
+
+    def fetch_song_history(
+        self,
+        chart_key: str,
+        title: str,
+        days: int = 7,
+        skip_dates: Optional[set[str]] = None,
+        artist: Optional[str] = None,
+    ) -> dict[str, int]:
+        """按需抓取 QQ 音乐某首歌近 days 天的历史榜单名次。
+
+        调用者: api/routes.py :: get_trend
+        说明: 日榜传 YYYY-MM-DD；周榜传 YYYY_WW（如 2026_52），周榜按 update_time 落到自然日；
+              已有本地快照的日期通过 skip_dates 跳过；单次最多处理 30 天；
+              artist 非空时同时匹配歌手，避免同名歌曲串数据。
+        """
+        entry = next((item for item in QQ_CHARTS if item[1] == chart_key), None)
+        if entry is None:
+            return {}
+        top_id, key, _name = entry
+        target_title = normalize_text(title).lower()
+        target_artist = normalize_text(artist).lower() if artist else None
+        if not target_title:
+            return {}
+
+        days = max(1, min(int(days), 30))
+        today = date.today()
+        target_dates = [today - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+        skipped = set(skip_dates or set())
+        pending = [day for day in target_dates if day.isoformat() not in skipped]
+        if not pending:
+            return {}
+
+        headers = default_headers(self._req.user_agent)
+        headers["Referer"] = REFERER
+
+        first_day = pending[0]
+        probe = self._fetch_history_page(top_id, first_day.isoformat(), 0, headers)
+        if (
+            isinstance(probe, dict)
+            and probe.get("code") == 0
+            and isinstance(probe.get("songlist"), list)
+        ):
+            mode = "daily"
+        else:
+            week_param = "%d_%02d" % first_day.isocalendar()[:2]
+            probe = self._fetch_history_page(top_id, week_param, 0, headers)
+            if (
+                isinstance(probe, dict)
+                and probe.get("code") == 0
+                and isinstance(probe.get("songlist"), list)
+            ):
+                mode = "weekly"
+            else:
+                MLN_LOG_WARN(
+                    "QQ音乐榜单 %s(topid=%s) 不支持历史日期查询，跳过平台历史回填",
+                    key,
+                    top_id,
+                )
+                return {}
+
+        result: dict[str, int] = {}
+        if mode == "daily":
+            for day in pending:
+                day_str = day.isoformat()
+                rank, _update = self._find_history_rank(
+                    top_id, day_str, headers, target_title, target_artist
+                )
+                if rank is not None:
+                    result[day_str] = rank
+            return result
+
+        target_set = {day.isoformat() for day in pending}
+        seen_weeks: set[tuple[int, int]] = set()
+        for day in pending:
+            iso = day.isocalendar()
+            week_key = (iso[0], iso[1])
+            if week_key in seen_weeks:
+                continue
+            seen_weeks.add(week_key)
+            week_param = "%d_%02d" % week_key
+            rank, update_time = self._find_history_rank(
+                top_id, week_param, headers, target_title, target_artist
+            )
+            if rank is not None and update_time in target_set:
+                result[update_time] = rank
+        return result
 
     def fetch_chart(self, chart_key: str) -> list[SongRecord]:
         """抓取 QQ音乐指定榜单（翻页 50 条/页，最多 10 页），返回 SongRecord 列表。

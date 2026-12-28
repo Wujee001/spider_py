@@ -15,6 +15,7 @@
 
 """
 
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -121,23 +122,82 @@ def song_trend(
     platform: str,
     chart_key: str,
     title: str,
+    days: int = 7,
+    remote_ranks: Optional[dict[str, int]] = None,
+    artist: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """返回某首歌在该榜的历史名次序列（按 fetched_at 升序）。
+    """返回某首歌在该榜最近 days 天（含今天）的按日名次序列。
 
     调用者: api/routes.py :: get_trend
-    说明: 调 storage.load_history 取历史行；空表返回 []；
-          每项 {"fetched_at": str, "rank": int}，保持时间升序。
-    副作用: 只读 CSV，不打日志。
+    说明: 每个自然日优先取当天最后一次本地抓取快照；本地缺失时用 remote_ranks 的平台历史名次补位；
+          仍缺失的日期 rank 为 None；artist 非空时本地记录同时按歌手匹配，避免同名歌曲串数据；
+          每项 {date, fetched_at, rank, source}，按日期升序；source 取值：
+          local（本地快照）/ history（平台历史回填）/ None（缺失）。本地与平台历史都没有数据时返回 []。
+    副作用: 只读 CSV 与内存参数，不打日志。
     """
     df = load_history(data_file, platform, chart_key, title)
-    if df.empty:
-        return []
+    if artist and not df.empty:
+        target_artist = normalize_text(artist).lower()
+        df = df[
+            df["artist"].map(
+                lambda value: normalize_text(str(value)).lower() == target_artist
+            )
+        ]
 
+    days = max(1, int(days))
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+    start_str = start.isoformat()
+    today_str = today.isoformat()
+
+    daily: dict[str, tuple[str, int]] = {}
+    if not df.empty:
+        for row in df.itertuples(index=False):
+            fetched_at = str(row.fetched_at)
+            day = fetched_at[:10]
+            if day < start_str or day > today_str:
+                continue
+            try:
+                rank = int(float(row.rank))
+            except (TypeError, ValueError):
+                continue
+            old = daily.get(day)
+            if old is None or fetched_at >= old[0]:
+                daily[day] = (fetched_at, rank)
+
+    remote = remote_ranks or {}
     result: list[dict[str, Any]] = []
-    for row in df.itertuples(index=False):
-        try:
-            rank = int(float(row.rank))
-        except (TypeError, ValueError):
-            continue
-        result.append({"fetched_at": str(row.fetched_at), "rank": rank})
-    return result
+    has_any = False
+    for offset in range(days):
+        day = (start + timedelta(days=offset)).isoformat()
+        item = daily.get(day)
+        if item is not None:
+            result.append(
+                {
+                    "date": day,
+                    "fetched_at": item[0],
+                    "rank": item[1],
+                    "source": "local",
+                }
+            )
+            has_any = True
+        elif day in remote and remote[day] is not None:
+            result.append(
+                {
+                    "date": day,
+                    "fetched_at": None,
+                    "rank": int(remote[day]),
+                    "source": "history",
+                }
+            )
+            has_any = True
+        else:
+            result.append(
+                {
+                    "date": day,
+                    "fetched_at": None,
+                    "rank": None,
+                    "source": None,
+                }
+            )
+    return result if has_any else []

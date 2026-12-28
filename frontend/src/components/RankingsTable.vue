@@ -44,7 +44,7 @@
             <tr
               v-for="r in visibleRows"
               :key="r.rank + '|' + r.title + '|' + r.artist"
-              :class="{ selected: r.title === selectedTitle }"
+              :class="{ selected: isSelected(r) }"
               @click="emit('select-song', r)"
             >
               <td class="col-rank">{{ r.rank }}</td>
@@ -74,11 +74,17 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   selectedTitle: { type: String, default: '' },
+  selectedArtist: { type: String, default: '' },
 })
 
 const emit = defineEmits(['select-song'])
 
 const visibleRows = computed(() => (props.records || []).slice(0, MAX_ROWS))
+
+function isSelected(row) {
+  if (row.title !== props.selectedTitle) return false
+  return !props.selectedArtist || row.artist === props.selectedArtist
+}
 
 function fmtScore(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—'

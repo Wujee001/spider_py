@@ -17,8 +17,10 @@ REST 接口模块
 
 import math
 
+from mlnlog import MLN_LOG_WARN
 from flask import Blueprint, Response, current_app, jsonify, request
 
+from backend.adapters.base import AdapterError
 from backend.config import load_config
 from backend.models import SongRecord
 from backend.services import analysis, chat, crawler, registry, storage
@@ -155,26 +157,90 @@ def get_rankings() -> Response:
 
 @bp.get("/trend")
 def get_trend() -> Response:
-    """GET /api/trend?platform=&chart_key=&title=：返回单曲历史名次序列。
+    """GET /api/trend?platform=&chart_key=&title=&artist=&days=：返回单曲近 days 天按日名次序列。
 
     调用者: 前端 client.js :: getTrend
-    返回: {"platform", "chart_key", "title", "total", "points": [{fetched_at, rank}]}；
-          缺参数 → 400；无历史 → total=0、points=[]。
+    参数: artist 可选（传了则按歌名+歌手匹配，避免同名歌曲串数据）；days 可选，默认 7，允许 1–365 的整数。
+    说明: QQ/酷狗在近 30 天内缺失本地快照的日期会按需抓取平台历史榜单；
+          网易云无公开历史接口，仅展示本地快照；抓取失败自动降级为本地快照。
+    返回: {"platform", "chart_key", "title", "artist", "days", "total", "note", "points": [{date, fetched_at, rank, source}]}；
+          缺参数或 days 非法 → 400；窗口内无数据 → total=0、points=[]。
     """
     platform = (request.args.get("platform") or "").strip()
     chart_key = (request.args.get("chart_key") or "").strip()
     title = (request.args.get("title") or "").strip()
+    artist = (request.args.get("artist") or "").strip()
     if not platform or not chart_key or not title:
         return jsonify({"error": "缺少参数 platform / chart_key / title"}), 400
 
+    raw_days = (request.args.get("days") or "").strip()
+    if raw_days:
+        try:
+            days = int(raw_days)
+        except ValueError:
+            return jsonify({"error": "days 需为 1–365 的整数"}), 400
+        if days < 1 or days > 365:
+            return jsonify({"error": "days 需为 1–365 的整数"}), 400
+    else:
+        days = 7
+
     config = current_app.config.get("APP_CONFIG") or load_config()
-    points = analysis.song_trend(config.data_file, platform, chart_key, title)
+    local_points = analysis.song_trend(
+        config.data_file, platform, chart_key, title, days, artist=artist or None
+    )
+    present_dates = {p["date"] for p in local_points if p.get("rank") is not None}
+
+    remote_ranks: dict[str, int] = {}
+    note = ""
+    if platform == "netease":
+        note = "网易云暂无历史榜单接口，仅展示本地抓取快照"
+    elif platform in ("qq", "kugou"):
+        if days > 30:
+            if len(present_dates) < days:
+                note = "仅近 30 天支持按需抓取平台历史，更早日期仅展示本地快照"
+        elif len(present_dates) < days:
+            adapter = registry.get_adapters().get(platform)
+            if adapter is not None:
+                try:
+                    remote_ranks = adapter.fetch_song_history(
+                        chart_key,
+                        title,
+                        days=days,
+                        skip_dates=present_dates,
+                        artist=artist or None,
+                    )
+                except AdapterError as exc:
+                    MLN_LOG_WARN(
+                        "单曲趋势历史回填失败（%s:%s %s），已降级为本地快照：%s",
+                        platform,
+                        chart_key,
+                        title,
+                        exc,
+                    )
+                    note = "平台历史榜单抓取失败，仅展示本地快照"
+
+    points = (
+        analysis.song_trend(
+            config.data_file,
+            platform,
+            chart_key,
+            title,
+            days,
+            remote_ranks=remote_ranks,
+            artist=artist or None,
+        )
+        if remote_ranks
+        else local_points
+    )
     return jsonify(
         {
             "platform": platform,
             "chart_key": chart_key,
             "title": title,
-            "total": len(points),
+            "artist": artist or None,
+            "days": days,
+            "total": len([p for p in points if p["rank"] is not None]),
+            "note": note,
             "points": points,
         }
     )

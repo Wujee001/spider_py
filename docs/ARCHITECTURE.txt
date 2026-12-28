@@ -61,10 +61,10 @@ spider_py/
   日志: 每次重试 WARN，最终失败 ERROR
 
 [模块] backend/adapters/{qq,netease,kugou}.py
-  职责: 调用各平台榜单接口，映射成 SongRecord
-  输入: chart_key
-  输出: list[SongRecord]
-  依赖: base.py, models.py
+  职责: 调用各平台榜单接口，映射成 SongRecord；QQ/酷狗额外支持按需查历史榜单名次
+  输入: chart_key（历史回填另需 title / artist / days / skip_dates）
+  输出: list[SongRecord] / dict[str,int] 历史名次
+  依赖: base.py, models.py, services/cleaner.py
   异常: 由 base 抛 AdapterError
   日志: 开始/结束/条数 INFO
 
@@ -148,7 +148,7 @@ spider_py/
 
 [数据流]
 点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.csv → 返回 batch_id / fetched_at →
-前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← storage 历史序列；GET /api/compare ← analysis 同曲跨平台；
+前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← 本地历史序列 + QQ/酷狗按需历史回填（网易云仅本地快照，返回 note/source）；GET /api/compare ← analysis 同曲跨平台；
 POST /api/chat ← 当前榜单数据 + 全库各榜最新记录（按问题匹配歌手/歌名，附各榜榜首速览）+ 多轮 messages → chat 调大模型；未配密钥返回 402，无本地兜底
 
 CSV 字段: platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id
@@ -167,9 +167,10 @@ Python: requests, pandas, PyYAML, Flask, pytest(dev)  （版本锁在 requiremen
 [不做]
   - 不部署云服务器（只本机 localhost）
   - 不做数据库（只 CSV）
-  - 不做后台定时抓取（只手动点更新）
+  - 不做后台定时抓取（只手动点更新；趋势图 QQ/酷狗仅在请求时按需回填历史，不落 CSV）
   - 不做登录态、付费曲目、代理池
   - 不用 matplotlib（可视化全走 ECharts）
+  - 网易云不做平台历史回填（公开接口无历史榜单）
 
 [验收]
   1) conda spider 环境下 python run.py 能起服务并自动打开 http://127.0.0.1:5000

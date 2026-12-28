@@ -15,6 +15,7 @@
 
 """
 
+from datetime import date, timedelta
 from typing import Optional
 
 from mlnlog import MLN_LOG_ERROR, MLN_LOG_INFO, MLN_LOG_WARN
@@ -27,13 +28,18 @@ from backend.adapters.base import (
 )
 from backend.config import RequestConfig
 from backend.models import ChartInfo, SongRecord
+from backend.services.cleaner import normalize_text
 
 # ==============================================================================
 # 接口常量（实测 2026-12-28）
 # ==============================================================================
+VOL_URL = "http://mobilecdn.kugou.com/api/v3/rank/vol"
 SONG_URL = "http://mobilecdn.kugou.com/api/v3/rank/song"
 PAGE_SIZE = 100
 MAX_PAGES = 10
+MAX_HISTORY_PAGES = 5
+# 酷狗 /rank/vol 与带 volid 的 /rank/song 需要对应 ranktype，其余榜默认 1
+KUGOU_RANK_TYPES = {8888: 2, 6666: 2}
 
 # ==============================================================================
 # 榜单常量（实测 2026-12-28，来自 mobilecdn.kugou.com/api/v3/rank/list，共 55 个）
@@ -118,6 +124,173 @@ class KugouAdapter(RankAdapter):
             ChartInfo(platform=self.platform, chart_key=str(rankid), chart_name=name)
             for rankid, name in KUGOU_CHARTS
         ]
+
+    def _find_history_rank(
+        self,
+        rankid: int,
+        ranktype: int,
+        volid: int,
+        day_str: str,
+        headers: dict[str, str],
+        target_title: str,
+        target_artist: Optional[str] = None,
+    ) -> Optional[int]:
+        """在酷狗指定往期 volid 中按歌名（及可选歌手）查排名，找不到返回 None。"""
+        for page in range(1, MAX_HISTORY_PAGES + 1):
+            data = fetch_json(
+                SONG_URL,
+                params={
+                    "version": 9108,
+                    "ranktype": ranktype,
+                    "plat": 0,
+                    "pagesize": PAGE_SIZE,
+                    "area_code": 1,
+                    "page": page,
+                    "volid": volid,
+                    "rankid": rankid,
+                    "with_res_tag": 0,
+                },
+                headers=headers,
+                retries=self._req.retries,
+                delay=self._req.delay,
+                timeout=self._req.timeout,
+            )
+            page_data = data.get("data") if isinstance(data, dict) else None
+            if (
+                not isinstance(data, dict)
+                or data.get("errcode") != 0
+                or not isinstance(page_data, dict)
+                or not isinstance(page_data.get("info"), list)
+            ):
+                return None
+            info = page_data["info"]
+            if not info:
+                return None
+            if page == 1:
+                first = info[0] if isinstance(info[0], dict) else {}
+                publish_day = str(first.get("rank_id_publish_date") or "")[:10]
+                if publish_day and publish_day != day_str:
+                    MLN_LOG_WARN(
+                        "酷狗往期榜单 volid=%s 返回日期 %s 与期望 %s 不一致，跳过该期",
+                        volid,
+                        publish_day,
+                        day_str,
+                    )
+                    return None
+            for index, item in enumerate(info):
+                if not isinstance(item, dict):
+                    continue
+                name = normalize_text(str(item.get("songname") or ""))
+                if name.lower() != target_title:
+                    continue
+                if target_artist:
+                    artists = [
+                        normalize_text(str(author.get("author_name") or ""))
+                        for author in (item.get("authors") or [])
+                        if isinstance(author, dict)
+                    ]
+                    artist = "/".join(a for a in artists if a).lower()
+                    if artist != target_artist:
+                        continue
+                return (page - 1) * PAGE_SIZE + index + 1
+            try:
+                total = int(page_data.get("total") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            if len(info) < PAGE_SIZE or not total or (page - 1) * PAGE_SIZE + len(info) >= total:
+                break
+        return None
+
+    def fetch_song_history(
+        self,
+        chart_key: str,
+        title: str,
+        days: int = 7,
+        skip_dates: Optional[set[str]] = None,
+        artist: Optional[str] = None,
+    ) -> dict[str, int]:
+        """按需抓取酷狗音乐某首歌近 days 天的往期榜单名次。
+
+        调用者: api/routes.py :: get_trend
+        说明: 先查 /rank/vol 拿日期→volid，再用带 volid 的 /rank/song 取往期歌曲；
+              已有本地快照的日期通过 skip_dates 跳过；单次最多处理 30 天；
+              artist 非空时同时匹配歌手，避免同名歌曲串数据。
+        """
+        entry = next(
+            (item for item in KUGOU_CHARTS if str(item[0]) == str(chart_key)), None
+        )
+        if entry is None:
+            return {}
+        rankid, _name = entry
+        key = str(rankid)
+        target_title = normalize_text(title).lower()
+        target_artist = normalize_text(artist).lower() if artist else None
+        if not target_title:
+            return {}
+
+        days = max(1, min(int(days), 30))
+        today = date.today()
+        target_dates = [today - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+        skipped = set(skip_dates or set())
+        pending = [day for day in target_dates if day.isoformat() not in skipped]
+        if not pending:
+            return {}
+        pending_set = {day.isoformat() for day in pending}
+
+        ranktype = KUGOU_RANK_TYPES.get(rankid, 1)
+        headers = default_headers(self._req.user_agent)
+
+        vol_data = fetch_json(
+            VOL_URL,
+            params={
+                "ranktype": ranktype,
+                "plat": 0,
+                "rankid": rankid,
+                "with_res_tag": 0,
+            },
+            headers=headers,
+            retries=self._req.retries,
+            delay=self._req.delay,
+            timeout=self._req.timeout,
+        )
+        info_years = (vol_data.get("data") or {}).get("info") if isinstance(vol_data, dict) else None
+        if not isinstance(info_years, list):
+            MLN_LOG_WARN(
+                "酷狗榜单 %s(rankid=%s) 往期列表返回异常，跳过平台历史回填",
+                key,
+                rankid,
+            )
+            return {}
+
+        vol_map: dict[str, int] = {}
+        for year_item in info_years:
+            if not isinstance(year_item, dict):
+                continue
+            for vol in year_item.get("vols") or []:
+                if not isinstance(vol, dict):
+                    continue
+                vol_day = str(vol.get("voltime") or "")[:10]
+                volid = vol.get("volid")
+                if vol_day in pending_set and volid is not None:
+                    try:
+                        vol_map[vol_day] = int(volid)
+                    except (TypeError, ValueError):
+                        continue
+
+        result: dict[str, int] = {}
+        for day_str in sorted(vol_map):
+            rank = self._find_history_rank(
+                rankid,
+                ranktype,
+                vol_map[day_str],
+                day_str,
+                headers,
+                target_title,
+                target_artist,
+            )
+            if rank is not None:
+                result[day_str] = rank
+        return result
 
     def fetch_chart(self, chart_key: str) -> list[SongRecord]:
         """抓取酷狗音乐指定榜单（/api/v3/rank/song，每页 100 条，按 total 翻页），返回 SongRecord 列表。
