@@ -23,5 +23,3 @@ request:
   retries: 3             # 失败重试次数
   delay: 0.5             # 请求间隔（秒），防限流
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-
-chart_selection: []      # 空 = 全抓；也可写 ["qq:hot", "kugou:top500"] 之类

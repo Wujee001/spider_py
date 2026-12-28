@@ -2,7 +2,7 @@
 """
 pytest 公共夹具
 
-把项目根加入 sys.path，提供临时数据文件与示例配置夹具。
+把项目根加入 sys.path，提供临时数据文件与示例记录夹具，并静默初始化日志。
 被 tests/ 下全部测试使用；只做测试准备，不含业务逻辑。
 
 作者：
@@ -21,26 +21,51 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+LOGS = ROOT / "logs"
+for _p in (ROOT, LOGS):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from mlnlog import LogLevel, MlnLog  # noqa: E402
+
+MlnLog.initialize(LogLevel.WARN, console=False)
 
 
 # ==============================================================================
-# 夹具（占位）
+# 夹具
 # ==============================================================================
 @pytest.fixture
 def tmp_data_file(tmp_path: Path) -> str:
-    """返回一个临时 CSV 路径（文件尚未创建）。
-
-    TODO: 实现待确认（是否预先写表头）。
-    """
+    """返回一个临时 CSV 路径（文件尚未创建）。"""
     return str(tmp_path / "rankings.csv")
 
 
 @pytest.fixture
 def sample_records() -> list:
-    """返回两条示例 SongRecord，供 cleaner / storage 测试使用。
+    """返回两条示例 SongRecord（同批同榜），供 cleaner / storage 测试使用。"""
+    from backend.models import SongRecord
 
-    TODO: 实现待确认（示例字段取值）。
-    """
-    raise NotImplementedError
+    return [
+        SongRecord(
+            platform="qq",
+            chart_key="hot",
+            chart_name="热歌榜",
+            rank=1,
+            title="晴天",
+            artist="周杰伦",
+            score=100.0,
+            fetched_at="2026-12-28 10:00:00",
+            batch_id="b1",
+        ),
+        SongRecord(
+            platform="qq",
+            chart_key="hot",
+            chart_name="热歌榜",
+            rank=2,
+            title="夜曲",
+            artist="周杰伦",
+            score=98.5,
+            fetched_at="2026-12-28 10:00:00",
+            batch_id="b1",
+        ),
+    ]

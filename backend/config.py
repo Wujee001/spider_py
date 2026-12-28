@@ -47,11 +47,10 @@ class AppConfig:
     log_level: str = "INFO"
     log_file: str = "logs/mln_spider.log"
     request: RequestConfig = field(default_factory=RequestConfig)
-    chart_selection: list[str] = field(default_factory=list)
 
 
 # ==============================================================================
-# 对外函数（占位）
+# 对外函数
 # ==============================================================================
 def default_config() -> dict[str, Any]:
     """返回内置默认配置字典。
@@ -60,7 +59,7 @@ def default_config() -> dict[str, Any]:
     每次调用返回全新字典（改一份不影响下一份）；其中的路径均为相对项目根。
 
     返回:
-        dict: 结构为 server / storage / log / request / chart_selection 两层嵌套。
+        dict: 结构为 server / storage / log / request 两层嵌套。
     """
     return {
         "server": {
@@ -85,7 +84,6 @@ def default_config() -> dict[str, Any]:
                 "Chrome/120.0 Safari/537.36"
             ),
         },
-        "chart_selection": [],
     }
 
 
@@ -184,7 +182,6 @@ def load_config(path: Optional[str] = None) -> AppConfig:
             log_level=str(log["level"]),
             log_file=str(log["file"]),
             request=request_cfg,
-            chart_selection=list(merged["chart_selection"] or []),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("配置字段类型或名称有误：%s（%s）" % (cfg_path, exc)) from exc

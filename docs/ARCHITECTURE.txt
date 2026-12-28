@@ -41,25 +41,22 @@ spider_py/
   依赖: pyyaml, dataclasses
   异常: 配置文件格式非法时抛 ValueError（需明确信息）
   日志: 无（纯配置）
-  待办: load_config / default_config / _merge 三个函数待商谈实现
 
 [模块] backend/models.py
   职责: 统一数据结构
   输入: 无
   输出: ChartInfo, SongRecord, CrawlResult
   依赖: dataclasses
-  异常: 缺字段时 from_dict 抛 KeyError 或 ValueError（待定）
+  异常: 缺字段时 from_dict 抛 KeyError 或 ValueError
   日志: 无
-  待办: key()/to_dict()/from_dict()/to_dict() 待实现
 
 [模块] backend/adapters/base.py
   职责: 定义适配器基类 + 带重试/延时的 JSON 请求封装
   输入: url、params、headers、retries、delay
   输出: dict（JSON）
-  依赖: requests, logging 模块 mlnlog
+  依赖: requests, mlnlog
   异常: AdapterError（重试耗尽/HTTP 非 200/非 JSON）
   日志: 每次重试 WARN，最终失败 ERROR
-  待办: fetch_json 实现
 
 [模块] backend/adapters/{qq,netease,kugou}.py
   职责: 调用各平台榜单接口，映射成 SongRecord
@@ -68,7 +65,6 @@ spider_py/
   依赖: base.py, models.py
   异常: 由 base 抛 AdapterError
   日志: 开始/结束/条数 INFO
-  待办: 榜单清单与接口地址需实测后写进实现
 
 [模块] backend/services/registry.py
   职责: 平台 → 适配器实例；汇总全部榜单；解析前端勾选
@@ -77,7 +73,6 @@ spider_py/
   依赖: adapters
   异常: 非法 key 忽略并 WARN
   日志: WARN 非法 key
-  待办: 实现
 
 [模块] backend/services/crawler.py
   职责: 按选择逐榜抓取，汇总成 CrawlResult；单榜失败不影响其他榜
@@ -86,7 +81,6 @@ spider_py/
   依赖: registry, cleaner, storage
   异常: 捕获每榜异常写入 errors 字段
   日志: INFO 开始/结束，ERROR 单榜失败（带 traceback）
-  待办: 实现
 
 [模块] backend/services/cleaner.py
   职责: 去空、去重、按 rank 排序、统一字段
@@ -95,16 +89,14 @@ spider_py/
   依赖: models
   异常: 无
   日志: INFO 丢弃条数
-  待办: 实现
 
 [模块] backend/services/storage.py
   职责: 追加写 data/rankings.csv，查询最新一批/历史/最后更新时间
   输入: records / 查询条件
   输出: 写入行数 / DataFrame / str|None
   依赖: pandas, csv, os, pathlib
-  异常: 文件损坏时抛 StorageError（待定）
+  异常: 表头不一致时 ensure_data_file 抛 ValueError
   日志: INFO 写入条数
-  待办: 实现
 
 [模块] backend/services/analysis.py
   职责: 榜单统计、跨平台同曲对比、单曲名次趋势
@@ -113,7 +105,6 @@ spider_py/
   依赖: pandas, storage
   异常: 无
   日志: 无
-  待办: 实现
 
 [模块] backend/api/routes.py
   职责: HTTP 接口蓝图
@@ -122,7 +113,6 @@ spider_py/
   依赖: Flask, services
   异常: 统一错误 JSON {error: msg}，状态码 400/404/500
   日志: INFO 每次抓取请求
-  待办: 实现
 
 [模块] backend/app.py
   职责: 创建 Flask 应用、初始化日志、挂蓝图、托管 frontend/dist
@@ -131,7 +121,6 @@ spider_py/
   依赖: Flask, config, routes, mlnlog
   异常: 缺 dist 时不影响启动，首页提示先 build
   日志: 初始化 MlnLog
-  待办: 实现
 
 [模块] run.py
   职责: 入口：检查 dist → 启动 Flask → 延迟自动打开浏览器
@@ -140,14 +129,12 @@ spider_py/
   依赖: backend.app, webbrowser, threading
   异常: 端口占用要给出可读提示
   日志: INFO 启动地址
-  待办: 实现
 
 [模块] frontend/*
   职责: 单页界面：榜单勾选 + 更新按钮 + 更新时间 + 表格/图表
   输入: /api 接口
   输出: 页面
   依赖: vue, vite, echarts, axios
-  待办: 组件内部逻辑待商量
 
 [数据流]
 点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.csv → 返回 batch_id / fetched_at →
@@ -164,7 +151,6 @@ Python: requests, pandas, PyYAML, Flask, pytest(dev)  （版本锁在 requiremen
   storage.data_file data/rankings.csv
   log.level INFO | log.file logs/mln_spider.log
   request.timeout 10 | request.retries 3 | request.delay 0.5 | request.user_agent Mozilla/5.0 ...
-  chart_selection: [] 说明：可选配置，默认全部
 
 [不做]
   - 不部署云服务器（只本机 localhost）

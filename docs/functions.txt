@@ -1,4 +1,4 @@
-# 函数清单（骨架阶段 · 全部占位 · 状态=待商谈）
+# 函数清单（51 项：49 项已实现 + 2 项基类抽象方法）
 # 字段: 文件 | 函数 | 用处 | 调用者 | 被调用 | 入参 | 返回 | 状态
 # 更新: 2026-12-28 作者: @Wujee001
 
@@ -56,5 +56,5 @@ frontend/src/api/client.js | listCharts() | GET /api/charts | UpdateBar/App | ht
 frontend/src/api/client.js | crawl(selectedKeys) | POST /api/crawl | UpdateBar | http | string[] | Promise | 已实现
 frontend/src/api/client.js | getRankings(params) | GET /api/rankings | App/RankingsTable | http | {platform, chart_key} | Promise | 已实现
 frontend/src/api/client.js | getTrend(params) | GET /api/trend | TrendLineChart | http | {platform, chart_key, title} | Promise | 已实现
-frontend/src/api/client.js | getCompare() | GET /api/compare | PlatformCompareChart | http | 无 | Promise | 已实现
+frontend/src/api/client.js | getCompare(params) | GET /api/compare | PlatformCompareChart | http | {batch_id?, min_platforms?} | Promise | 已实现
 frontend/src/api/client.js | getStatus() | GET /api/status | UpdateBar/App | http | 无 | Promise | 已实现
