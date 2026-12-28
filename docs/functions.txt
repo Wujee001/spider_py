@@ -11,10 +11,10 @@ run.py | open_browser(url, delay=1.5) | 延迟用默认浏览器打开页面 | m
 backend/config.py | default_config() | 返回内置默认配置字典 | load_config | 无 | 无 | dict | 已实现
 backend/config.py | _merge(base, override) | 递归合并配置 | load_config | 无 | dict, dict | dict | 已实现
 backend/config.py | load_config(path=None) | 读 YAML → AppConfig，缺文件用默认 | app.create_app, run.main | default_config, _merge | path:str\|None | AppConfig | 已实现
-backend/models.py | ChartInfo.key() | 返回 "platform:chart_key" 唯一标识 | registry, routes | 无 | self | str | 待商谈
-backend/models.py | SongRecord.to_dict() | 记录转字典（CSV/JSON） | storage, routes | 无 | self | dict | 待商谈
-backend/models.py | SongRecord.from_dict(data) | 字典还原记录 | storage, cleaner | 无 | dict | SongRecord | 待商谈
-backend/models.py | CrawlResult.to_dict() | 抓取结果转字典 | routes.post_crawl | 无 | self | dict | 待商谈
+backend/models.py | ChartInfo.key() | 返回 "platform:chart_key" 唯一标识 | registry, routes | 无 | self | str | 已实现
+backend/models.py | SongRecord.to_dict() | 记录转字典（CSV/JSON） | storage, routes | 无 | self | dict | 已实现
+backend/models.py | SongRecord.from_dict(data) | 字典还原记录 | storage, cleaner | 无 | dict | SongRecord | 已实现
+backend/models.py | CrawlResult.to_dict() | 抓取结果转字典 | routes.post_crawl | 无 | self | dict | 已实现
 backend/adapters/base.py | default_headers(user_agent) | 构造默认请求头 | fetch_json, 各 adapter | 无 | str | dict | 待商谈
 backend/adapters/base.py | fetch_json(url, params, headers, retries, delay, timeout) | 带重试 JSON GET | adapters/*.fetch_chart | requests, mlnlog | 见签名 | dict | 待商谈
 backend/adapters/base.py | RankAdapter.list_charts(self) | 返回该平台榜单 ChartInfo 列表 | registry.list_all_charts | 无 | self | list[ChartInfo] | 待商谈
