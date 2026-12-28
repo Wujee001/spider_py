@@ -8,9 +8,9 @@ run.py | ensure_frontend_built() | 检查 frontend/dist/index.html 是否存在 
 run.py | open_browser(url, delay=1.5) | 延迟用默认浏览器打开页面 | main | threading.Timer, webbrowser.open | url:str, delay:float | None | 待商谈
 
 # ---------- backend ----------
-backend/config.py | default_config() | 返回内置默认配置字典 | load_config | 无 | 无 | dict | 待商谈
-backend/config.py | _merge(base, override) | 递归合并配置 | load_config | 无 | dict, dict | dict | 待商谈
-backend/config.py | load_config(path=None) | 读 YAML → AppConfig，缺文件用默认 | app.create_app, run.main | default_config, _merge | path:str\|None | AppConfig | 待商谈
+backend/config.py | default_config() | 返回内置默认配置字典 | load_config | 无 | 无 | dict | 已实现
+backend/config.py | _merge(base, override) | 递归合并配置 | load_config | 无 | dict, dict | dict | 已实现
+backend/config.py | load_config(path=None) | 读 YAML → AppConfig，缺文件用默认 | app.create_app, run.main | default_config, _merge | path:str\|None | AppConfig | 已实现
 backend/models.py | ChartInfo.key() | 返回 "platform:chart_key" 唯一标识 | registry, routes | 无 | self | str | 待商谈
 backend/models.py | SongRecord.to_dict() | 记录转字典（CSV/JSON） | storage, routes | 无 | self | dict | 待商谈
 backend/models.py | SongRecord.from_dict(data) | 字典还原记录 | storage, cleaner | 无 | dict | SongRecord | 待商谈
