@@ -18,29 +18,40 @@ const http = axios.create({
   timeout: 0,
 })
 
-// TODO: 各函数参数与返回结构待商谈
+// 清单：GET /api/charts → { charts: [{platform, chart_key, chart_name, key}], total }
 export async function listCharts() {
-  throw new Error('TODO: listCharts 未实现')
+  const { data } = await http.get('/charts')
+  return data
 }
 
+// 抓取：POST /api/crawl → CrawlResult { batch_id, fetched_at, total, per_chart, errors }
 export async function crawl(selectedKeys) {
-  throw new Error('TODO: crawl 未实现')
+  const { data } = await http.post('/crawl', { charts: selectedKeys })
+  return data
 }
 
+// 最新榜单：GET /api/rankings?platform=&chart_key= → { platform, chart_key, total, fetched_at, records, summary }
 export async function getRankings(params) {
-  throw new Error('TODO: getRankings 未实现')
+  const { data } = await http.get('/rankings', { params })
+  return data
 }
 
+// 单曲趋势：GET /api/trend?platform=&chart_key=&title= → { platform, chart_key, title, total, points }
 export async function getTrend(params) {
-  throw new Error('TODO: getTrend 未实现')
+  const { data } = await http.get('/trend', { params })
+  return data
 }
 
-export async function getCompare() {
-  throw new Error('TODO: getCompare 未实现')
+// 跨平台对比：GET /api/compare?batch_id=&min_platforms= → { total, min_platforms, batch_id, songs }
+export async function getCompare(params) {
+  const { data } = await http.get('/compare', { params })
+  return data
 }
 
+// 最新更新时间：GET /api/status → { last_updated }
 export async function getStatus() {
-  throw new Error('TODO: getStatus 未实现')
+  const { data } = await http.get('/status')
+  return data
 }
 
 export { http }

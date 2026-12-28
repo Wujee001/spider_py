@@ -2,7 +2,7 @@
 组件：更新栏
 
 包含「更新数据」按钮与「数据最新更新时间」显示。
-被 App.vue 使用；点按钮触发 POST /api/crawl，更新时间来自 GET /api/status。
+被 App.vue 使用；点按钮 emit update，由父组件调 POST /api/crawl。
 
 作者：      @Wujee001
 创建日期：  2026-12-28
@@ -13,10 +13,55 @@
 
 <template>
   <div class="update-bar">
-    <!-- TODO: 更新按钮 + 加载中状态 + 最新更新时间文案 -->
+    <button
+      class="btn update-btn"
+      :disabled="loading || selectedCount === 0"
+      :title="selectedCount === 0 ? '请先勾选榜单' : ''"
+      @click="emit('update')"
+    >
+      {{ loading ? '抓取中…' : '更新数据' }}
+    </button>
+    <span class="updated-text">
+      数据最新更新时间：{{ lastUpdated || '暂无数据' }}
+    </span>
+    <span v-if="notice" class="notice">{{ notice }}</span>
   </div>
 </template>
 
 <script setup>
-// TODO: props / emits / 请求逻辑待商谈
+defineProps({
+  lastUpdated: { type: String, default: null },
+  loading: { type: Boolean, default: false },
+  selectedCount: { type: Number, default: 0 },
+  notice: { type: String, default: '' },
+})
+
+const emit = defineEmits(['update'])
 </script>
+
+<style scoped>
+.update-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.update-btn {
+  font-size: 17px;
+  padding: 8px 22px;
+}
+
+.updated-text {
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+.notice {
+  flex-basis: 100%;
+  font-size: 14px;
+  color: var(--accent-blue);
+  line-height: 1.5;
+  word-break: break-all;
+}
+</style>
