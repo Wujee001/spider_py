@@ -21,6 +21,7 @@ output/
 # 本地配置与密钥
 .env
 .env.*
+!.env.example
 config/config.yaml
 config/config.local.*
 secrets/

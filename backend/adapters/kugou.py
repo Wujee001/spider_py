@@ -3,7 +3,7 @@
 酷狗音乐榜单适配器
 
 调用酷狗音乐榜单公开接口，把返回数据映射成 SongRecord。
-被 services/registry.py 注册、services/crawler.py 调用；接口方式与榜单清单待实测确认。
+被 services/registry.py 注册、services/crawler.py 调用；接口方式与榜单清单已实测确认。
 
 作者：
     @Wujee001
@@ -38,7 +38,7 @@ MAX_PAGES = 10
 # ==============================================================================
 # 榜单常量（实测 2026-12-28，来自 mobilecdn.kugou.com/api/v3/rank/list，共 55 个）
 # 元组：(rankid, 榜单名)；chart_key 即 rankid 字符串。
-# 若平台改名/下榜，fetch_chart 会打日志提醒，届时回来改这里。
+# 若接口失效或返回 0 条，fetch_chart 会打日志提醒，届时回来改这里。
 # ==============================================================================
 KUGOU_CHARTS: list[tuple[int, str]] = [
     (8888, "TOP500"),

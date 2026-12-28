@@ -15,6 +15,7 @@ pytest 公共夹具
 
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ for _p in (ROOT, LOGS):
 from mlnlog import LogLevel, MlnLog  # noqa: E402
 
 MlnLog.initialize(LogLevel.WARN, console=False)
+os.environ["LLM_API_KEY"] = ""  # 测试环境强制未配置密钥，避免读取本机 .env 真实密钥
 
 
 # ==============================================================================

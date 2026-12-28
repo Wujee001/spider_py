@@ -23,22 +23,24 @@ spider_py/
 │     ├─ crawler.py          # 抓取编排
 │     ├─ cleaner.py          # 清洗去重
 │     ├─ storage.py          # CSV 追加与查询
-│     └─ analysis.py         # 统计、跨平台对比、趋势
+│     ├─ analysis.py         # 统计、跨平台对比、趋势
+│     └─ chat.py             # AI 榜单问答（OpenAI 兼容大模型）
 ├─ frontend/                 # Vite + Vue3（背景图 assets/bg.png）
 │  ├─ package.json  vite.config.js  index.html
 │  └─ src/ main.js App.vue api/client.js components/*.vue assets/bg.png
 ├─ config/config.example.yaml
+├─ .env.example              # 大模型密钥模板（真实密钥写本地 .env）
 ├─ data/rankings.csv         # 历史数据（不入库）
 ├─ docs/ARCHITECTURE.txt functions.txt
-├─ logs/mlnlog.py（已有，不改） + mln_spider.log（不入库）
+├─ logs/mlnlog.py（自带日志模块，项目内沿用） + mln_spider.log（不入库）
 ├─ tests/
 └─ requirements.txt  README.md  .gitignore
 
 [模块] backend/config.py
-  职责: 读取 config/config.yaml，缺失时回退内置默认值
+  职责: 读取 config/config.yaml 与 .env/环境变量，缺失时回退内置默认值
   输入: 配置文件路径
-  输出: AppConfig
-  依赖: pyyaml, dataclasses
+  输出: AppConfig（含 RequestConfig / LLMConfig）
+  依赖: pyyaml, dataclasses, os
   异常: 配置文件格式非法时抛 ValueError（需明确信息）
   日志: 无（纯配置）
 
@@ -47,7 +49,7 @@ spider_py/
   输入: 无
   输出: ChartInfo, SongRecord, CrawlResult
   依赖: dataclasses
-  异常: 缺字段时 from_dict 抛 KeyError 或 ValueError
+  异常: 数据非 dict、缺字段或数值转换失败时抛 ValueError
   日志: 无
 
 [模块] backend/adapters/base.py
@@ -106,12 +108,20 @@ spider_py/
   异常: 无
   日志: 无
 
+[模块] backend/services/chat.py
+  职责: 基于当前榜单数据 + 三平台全库检索结果的多轮问答；调用 OpenAI 兼容大模型，不做本地兜底
+  输入: LLMConfig、platform、chart_key、chart_name、fetched_at、records、对话 messages、全库最新记录 all_records
+  输出: dict（reply、model、platform、chart_key、chart_name、total，不含密钥）
+  依赖: requests, mlnlog, config, models
+  异常: LLMKeyMissingError（未配密钥→402）、LLMCallError（上游/网络错误→对应状态码）
+  日志: 成功 INFO
+
 [模块] backend/api/routes.py
-  职责: HTTP 接口蓝图
+  职责: HTTP 接口蓝图（charts / crawl / rankings / trend / compare / status / chat）
   输入: 请求参数
   输出: JSON 响应
   依赖: Flask, services
-  异常: 统一错误 JSON {error: msg}，状态码 400/404/500
+  异常: 统一错误 JSON {error: msg}，状态码 400/401/402/403/404/429/502
   日志: INFO 每次抓取请求
 
 [模块] backend/app.py
@@ -124,33 +134,35 @@ spider_py/
 
 [模块] run.py
   职责: 入口：检查 dist → 启动 Flask → 延迟自动打开浏览器
-  输入: 命令行参数（可选）
+  输入: 无（读取配置与环境变量）
   输出: 进程退出码
   依赖: backend.app, webbrowser, threading
   异常: 端口占用要给出可读提示
   日志: INFO 启动地址
 
 [模块] frontend/*
-  职责: 单页界面：榜单勾选 + 更新按钮 + 更新时间 + 表格/图表
+  职责: 单页界面：榜单勾选 + 更新按钮 + 更新时间 + 表格 + AI 问答 + 图表
   输入: /api 接口
   输出: 页面
-  依赖: vue, vite, echarts, axios
+  依赖: vue, vite, echarts, axios, marked, dompurify
 
 [数据流]
 点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.csv → 返回 batch_id / fetched_at →
-前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← storage 历史序列；GET /api/compare ← analysis 同曲跨平台
+前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← storage 历史序列；GET /api/compare ← analysis 同曲跨平台；
+POST /api/chat ← 当前榜单数据 + 全库各榜最新记录（按问题匹配歌手/歌名，附各榜榜首速览）+ 多轮 messages → chat 调大模型；未配密钥返回 402，无本地兜底
 
 CSV 字段: platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id
 
 [依赖]
 Python: requests, pandas, PyYAML, Flask, pytest(dev)  （版本锁在 requirements.txt）
-前端: vue, vite, @vitejs/plugin-vue, echarts, axios  （锁在 frontend/package.json）
+前端: vue, vite, @vitejs/plugin-vue, echarts, axios, marked, dompurify  （锁在 frontend/package.json）
 
 [配置] config/config.example.yaml
   server.host 127.0.0.1 | server.port 5000 | server.auto_open true
   storage.data_file data/rankings.csv
   log.level INFO | log.file logs/mln_spider.log
   request.timeout 10 | request.retries 3 | request.delay 0.5 | request.user_agent Mozilla/5.0 ...
+  llm.api_key 空（走 .env 的 LLM_API_KEY）| llm.base_url https://api.xkiro.com/v1 | llm.model qwen/qwen3.7-flash:free | llm.timeout 30
 
 [不做]
   - 不部署云服务器（只本机 localhost）
@@ -163,6 +175,6 @@ Python: requests, pandas, PyYAML, Flask, pytest(dev)  （版本锁在 requiremen
   1) conda spider 环境下 python run.py 能起服务并自动打开 http://127.0.0.1:5000
   2) 页面能勾选三平台榜单、点更新能抓到数据并写入 data/rankings.csv
   3) 页面顶部显示「数据最新更新时间」
-  4) 表格 + Top10 柱状图 + 历史趋势折线 + 跨平台对比 正常渲染
+  4) 表格 + Top10 柱状图 + 历史趋势折线 + 跨平台对比 + AI 榜单问答 正常渲染
   5) 背景图正常显示
   6) pytest 全过

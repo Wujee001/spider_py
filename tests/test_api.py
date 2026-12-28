@@ -2,7 +2,7 @@
 """
 接口层测试
 
-覆盖 /api/status 与 /api/charts 的最小 Flask 测试客户端用例。
+覆盖 /api/status、/api/charts 与 /api/chat 校验的最小 Flask 测试客户端用例。
 被 pytest 执行。
 
 作者：
@@ -32,6 +32,7 @@ def client(tmp_path):
     )
     app = create_app(str(cfg_file))
     app.config["TESTING"] = True
+    app.config["APP_CONFIG"].llm.api_key = ""
     return app.test_client()
 
 
@@ -55,3 +56,23 @@ def test_charts_lists_platforms(client) -> None:
     assert data["total"] == len(data["charts"]) > 0
     platforms = {item["platform"] for item in data["charts"]}
     assert platforms == {"qq", "netease", "kugou"}
+
+
+def test_chat_validation_and_missing_key(client) -> None:
+    """/api/chat 非法请求返回 400；未配置密钥返回 402，不做本地兜底。"""
+    bad = client.post("/api/chat", json={"platform": "qq", "chart_key": "hot", "messages": []})
+    assert bad.status_code == 400
+
+    resp = client.post(
+        "/api/chat",
+        json={
+            "platform": "qq",
+            "chart_key": "hot",
+            "messages": [{"role": "user", "content": "榜首是谁？"}],
+        },
+    )
+    assert resp.status_code == 402
+    data = resp.get_json()
+    assert "LLM_API_KEY" in data["error"]
+    assert "reply" not in data
+    assert "api_key" not in data

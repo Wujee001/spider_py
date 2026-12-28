@@ -3,7 +3,7 @@
 配置加载模块
 
 读取 config/config.yaml（不存在则回退内置默认值），产出 AppConfig 供 app.py / run.py 使用。
-配置项全部来自 YAML，不在业务代码里写死路径。
+内置默认值，可由 config/config.yaml 与 .env/环境变量覆盖。
 
 作者：
     @Wujee001
@@ -16,6 +16,7 @@
 """
 
 import copy
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -37,6 +38,16 @@ class RequestConfig:
 
 
 @dataclass
+class LLMConfig:
+    """大模型接口配置（OpenAI 兼容格式）；api_key 为空时问答接口返回 402。"""
+
+    api_key: str = ""
+    base_url: str = "https://api.xkiro.com/v1"
+    model: str = "qwen/qwen3.7-flash:free"
+    timeout: float = 30.0
+
+
+@dataclass
 class AppConfig:
     """应用总配置。"""
 
@@ -47,6 +58,35 @@ class AppConfig:
     log_level: str = "INFO"
     log_file: str = "logs/mln_spider.log"
     request: RequestConfig = field(default_factory=RequestConfig)
+    llm: LLMConfig = field(default_factory=LLMConfig)
+
+
+# ==============================================================================
+# 内部函数
+# ==============================================================================
+def _load_dotenv(path: Path) -> None:
+    """读取项目根 .env 并写入环境变量（已存在的环境变量不覆盖）。
+
+    说明: 仅解析 KEY=VALUE 行，忽略空行与 # 注释；不依赖第三方库。
+          用 setdefault 保证系统环境变量优先于 .env。
+    """
+    if not path.is_file():
+        return
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        text = line.strip()
+        if not text or text.startswith("#") or "=" not in text:
+            continue
+        key, value = text.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)
 
 
 # ==============================================================================
@@ -59,7 +99,7 @@ def default_config() -> dict[str, Any]:
     每次调用返回全新字典（改一份不影响下一份）；其中的路径均为相对项目根。
 
     返回:
-        dict: 结构为 server / storage / log / request 两层嵌套。
+        dict: 结构为 server / storage / log / request / llm 两层嵌套。
     """
     return {
         "server": {
@@ -83,6 +123,12 @@ def default_config() -> dict[str, Any]:
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
                 "Chrome/120.0 Safari/537.36"
             ),
+        },
+        "llm": {
+            "api_key": "",
+            "base_url": "https://api.xkiro.com/v1",
+            "model": "qwen/qwen3.7-flash:free",
+            "timeout": 30.0,
         },
     }
 
@@ -143,6 +189,7 @@ def load_config(path: Optional[str] = None) -> AppConfig:
         ValueError: YAML 语法错误、顶层不是键值对、字段类型无法转换时（消息带文件路径）。
     """
     project_root = Path(__file__).resolve().parents[1]
+    _load_dotenv(project_root / ".env")
     cfg_path = Path(path) if path is not None else Path("config") / "config.yaml"
     if not cfg_path.is_absolute():
         cfg_path = project_root / cfg_path
@@ -168,11 +215,18 @@ def load_config(path: Optional[str] = None) -> AppConfig:
         storage = merged["storage"]
         log = merged["log"]
         req = merged["request"]
+        llm = merged.get("llm", {})
         request_cfg = RequestConfig(
             timeout=float(req["timeout"]),
             retries=int(req["retries"]),
             delay=float(req["delay"]),
             user_agent=str(req["user_agent"]),
+        )
+        llm_cfg = LLMConfig(
+            api_key=str(os.environ.get("LLM_API_KEY") or llm.get("api_key") or ""),
+            base_url=str(os.environ.get("LLM_BASE_URL") or llm.get("base_url") or LLMConfig.base_url),
+            model=str(os.environ.get("LLM_MODEL") or llm.get("model") or LLMConfig.model),
+            timeout=float(os.environ.get("LLM_TIMEOUT") or llm.get("timeout") or 30.0),
         )
         config = AppConfig(
             host=str(server["host"]),
@@ -182,6 +236,7 @@ def load_config(path: Optional[str] = None) -> AppConfig:
             log_level=str(log["level"]),
             log_file=str(log["file"]),
             request=request_cfg,
+            llm=llm_cfg,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("配置字段类型或名称有误：%s（%s）" % (cfg_path, exc)) from exc

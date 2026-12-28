@@ -3,7 +3,7 @@
 分析模块
 
 在最新一批数据上做榜单统计、跨平台同曲对比、单曲名次趋势。
-被 api/routes.py（/api/compare、/api/trend）调用；只读数据，不写文件。
+被 api/routes.py（/api/rankings、/api/compare、/api/trend）调用；只读数据，不写文件。
 
 作者：
     @Wujee001
@@ -31,7 +31,7 @@ from backend.services.storage import load_history
 def summarize_chart(records: list[SongRecord]) -> dict[str, Any]:
     """返回单榜统计摘要（总条数、有分数条数、最高/平均分等）。
 
-    调用者: api/routes.py :: get_rankings（可选）
+    调用者: api/routes.py :: get_rankings
     说明: 分数统计只覆盖 score 非 None 的条目（各平台 score 语义不同，不跨平台比较）；
           无分数时 max_score / avg_score 为 None；空列表 top 为 None。
     副作用: 无（纯函数，不打日志）。

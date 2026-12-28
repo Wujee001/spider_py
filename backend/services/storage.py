@@ -111,7 +111,7 @@ def load_latest(
 ) -> pd.DataFrame:
     """读取指定平台/榜单最新一批（最大 fetched_at 对应 batch）的数据。
 
-    调用者: api/routes.py :: get_rankings
+    调用者: api/routes.py :: get_rankings / post_chat
     说明: 文件不存在/为空/过滤后无数据 → 返回列同 CSV_COLUMNS 的空 DataFrame；
           取 fetched_at 最大值对应的全部行，按 rank 升序后重置索引。
     副作用: 只读文件，不打日志。
@@ -137,6 +137,32 @@ def load_latest(
     latest_df = df[df["fetched_at"] == latest].copy()
     latest_df = latest_df.sort_values("rank", kind="mergesort").reset_index(drop=True)
     return latest_df
+
+
+def load_all_latest(path: str) -> pd.DataFrame:
+    """读取全库每个 (platform, chart_key) 各自最新一批的数据。
+
+    调用者: api/routes.py :: post_chat（跨榜单检索用）
+    说明: 文件不存在/为空/异常 → 返回列同 CSV_COLUMNS 的空 DataFrame；
+          同一榜单取 fetched_at 最大值的行，按 platform / chart_key / rank 稳定排序。
+    副作用: 只读文件，不打日志。
+    """
+    file_path = Path(path)
+    if not file_path.exists() or file_path.stat().st_size == 0:
+        return pd.DataFrame(columns=CSV_COLUMNS)
+
+    try:
+        df = pd.read_csv(file_path, encoding="utf-8")
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame(columns=CSV_COLUMNS)
+
+    if df.empty:
+        return pd.DataFrame(columns=CSV_COLUMNS)
+
+    latest = df.groupby(["platform", "chart_key"])["fetched_at"].transform("max")
+    result = df[df["fetched_at"] == latest].copy()
+    result = result.sort_values(["platform", "chart_key", "rank"], kind="mergesort").reset_index(drop=True)
+    return result
 
 
 def load_history(

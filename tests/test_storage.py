@@ -33,3 +33,37 @@ def test_append_and_load_latest(tmp_data_file, sample_records) -> None:
 def test_get_last_updated_empty(tmp_data_file) -> None:
     """文件不存在时最后更新时间返回 None。"""
     assert storage.get_last_updated(tmp_data_file) is None
+
+
+def test_load_all_latest_keeps_each_chart_latest(tmp_data_file, sample_records) -> None:
+    """全库读取接口应保留每个榜单各自最新的一批。"""
+    from backend.models import SongRecord
+
+    storage.append_records(sample_records, tmp_data_file)
+    newer = [
+        SongRecord(
+            platform="qq",
+            chart_key="hot",
+            chart_name="热歌榜",
+            rank=1,
+            title="夜曲",
+            artist="周杰伦",
+            fetched_at="2026-12-29 10:00:00",
+            batch_id="b2",
+        ),
+        SongRecord(
+            platform="netease",
+            chart_key="hot",
+            chart_name="热歌榜",
+            rank=1,
+            title="晴天",
+            artist="周杰伦",
+            fetched_at="2026-12-28 10:00:00",
+            batch_id="b1",
+        ),
+    ]
+    storage.append_records(newer, tmp_data_file)
+    df = storage.load_all_latest(tmp_data_file)
+    assert len(df) == 2
+    qq = df[df["platform"] == "qq"]
+    assert list(qq["title"]) == ["夜曲"]

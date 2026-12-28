@@ -86,7 +86,6 @@ NETEASE_CHARTS: tuple[tuple[int, str], ...] = (
     (7785066739, "黑胶VIP热歌榜"),
     (7785091694, "黑胶VIP爱搜榜"),
     (8246775932, "实时热度榜"),
-    (8537588453, "喜力®星电音派对潮音榜"),
     (8661209031, "乐夏榜"),
     (8703179781, "特斯拉车友爱听榜"),
     (8703052295, "理想车友爱听榜"),
@@ -116,7 +115,7 @@ class NeteaseAdapter(RankAdapter):
         self._req = request_config or RequestConfig()
 
     def list_charts(self) -> list[ChartInfo]:
-        """返回网易云音乐全部可抓榜单（66 个，来自写死的 NETEASE_CHARTS，不联网）。
+        """返回网易云音乐全部可抓榜单（65 个，来自写死的 NETEASE_CHARTS，不联网）。
 
         调用者: services/registry.py :: list_all_charts
         key 规则: chart_key 即 playlist_id 的字符串形式（纯数字）。
@@ -200,7 +199,7 @@ class NeteaseAdapter(RankAdapter):
         result = data["result"]
 
         remote_name = str(result.get("name") or "")
-        if remote_name and remote_name != name:
+        if remote_name and " ".join(remote_name.split()) != " ".join(name.split()):
             MLN_LOG_WARN(
                 "网易云榜单 %s 平台显示名为「%s」，与常量「%s」不一致，请更新 NETEASE_CHARTS",
                 key,

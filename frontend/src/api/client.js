@@ -1,7 +1,7 @@
 // ============================================================================
 // 接口请求封装
 //
-// 统一封装 /api 六个接口的 axios 调用，供各组件使用；不含业务逻辑。
+// 统一封装 /api 七个接口的 axios 调用，供各组件使用；不含业务逻辑。
 // 被 App.vue / 组件调用；开发环境经 vite proxy 转发到 Flask。
 //
 // 作者：      @Wujee001
@@ -54,4 +54,8 @@ export async function getStatus() {
   return data
 }
 
-export { http }
+// 榜单问答：POST /api/chat {platform, chart_key, messages} → { reply, model, chart_name, total }
+export async function chat(payload) {
+  const { data } = await http.post('/chat', payload)
+  return data
+}

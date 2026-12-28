@@ -99,8 +99,7 @@ def crawl_charts(selected: list[str], config) -> CrawlResult:
             MLN_LOG_EXCEPTION("榜单 %s 抓取失败，已跳过：%s", tag, exc)
 
     if all_records:
-        written = storage.append_records(all_records, config.data_file)
-        MLN_LOG_INFO("写入 CSV %d 条 → %s", written, config.data_file)
+        storage.append_records(all_records, config.data_file)
     else:
         MLN_LOG_WARN("本次没有抓到任何数据，不写 CSV")
 

@@ -43,7 +43,7 @@ def normalize_text(text: str) -> str:
 
 
 def clean(records: list[SongRecord]) -> list[SongRecord]:
-    """去空、去重（同榜同排名或同歌名+歌手）、按 rank 升序重排。
+    """去空、去重（同榜同歌名+歌手）、按 rank 升序重排。
 
     调用者: services/crawler.py :: crawl_charts
     步骤: 1) normalize_text 规范化 title/artist/chart_name（不改入参）；

@@ -1,7 +1,7 @@
 <!--
 根组件
 
-页面骨架：星空钢琴背景 + 顶部更新栏 + 榜单勾选 + 数据表格 + 图表区。
+页面骨架：星空钢琴背景 + 顶部更新栏 + 榜单勾选 + 数据表格 + AI 榜单问答 + 图表区。
 被 src/main.js 挂载；负责全局状态与数据请求调度，展示下放到各子组件。
 
 作者：      @Wujee001
@@ -33,10 +33,20 @@
 
       <main class="main">
         <section class="card toolbar">
+          <label for="chart-filter">筛选榜单：</label>
+          <input
+            id="chart-filter"
+            v-model="chartQuery"
+            type="search"
+            class="chart-filter-input"
+            placeholder="输入关键词，如 热歌 / 新歌 / 飙升"
+          />
           <label for="chart-picker">查看榜单：</label>
-          <select id="chart-picker" v-model="activeKey" :disabled="!selectedChartInfos.length">
-            <option v-if="!selectedChartInfos.length" value="">请先在左侧勾选榜单</option>
-            <option v-for="c in selectedChartInfos" :key="c.key" :value="c.key">
+          <select id="chart-picker" v-model="activeKey" :disabled="!filteredSelectedChartInfos.length">
+            <option v-if="!filteredSelectedChartInfos.length" value="">
+              {{ selectedChartInfos.length ? '无匹配的已勾选榜单' : '请先在左侧勾选榜单' }}
+            </option>
+            <option v-for="c in filteredSelectedChartInfos" :key="c.key" :value="c.key">
               {{ platformLabel(c.platform) }} · {{ c.chart_name }}
             </option>
           </select>
@@ -54,14 +64,21 @@
           />
         </section>
 
+        <section class="card">
+          <ChatPanel
+            :platform="activeChart?.platform || ''"
+            :chart-key="activeChart?.chart_key || ''"
+          />
+        </section>
+
         <div class="grid-2">
           <section class="card">
             <h2 class="card-title">Top10 柱状图</h2>
-            <RankBarChart :records="rankings.records" :summary="rankings.summary" />
+            <RankBarChart :records="rankings.records" />
           </section>
           <section class="card">
             <h2 class="card-title">单曲历史趋势{{ selectedSong ? ' · ' + selectedSong : '' }}</h2>
-            <TrendLineChart :song-title="selectedSong" :points="trendPoints" :loading="trendLoading" />
+            <TrendLineChart :points="trendPoints" :loading="trendLoading" />
           </section>
         </div>
 
@@ -77,23 +94,19 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import * as api from './api/client'
+import { HOT_CHART_KEYS } from './hotCharts'
 import UpdateBar from './components/UpdateBar.vue'
 import ChartSelector from './components/ChartSelector.vue'
 import RankingsTable from './components/RankingsTable.vue'
+import ChatPanel from './components/ChatPanel.vue'
 import RankBarChart from './components/RankBarChart.vue'
 import TrendLineChart from './components/TrendLineChart.vue'
 import PlatformCompareChart from './components/PlatformCompareChart.vue'
 
-// 默认勾选：三家的 热歌 / 新歌 / 飙升（酷狗为 TOP500 / 新歌 / 飙升）
-const DEFAULT_KEYS = [
-  'qq:hot', 'qq:new', 'qq:rising',
-  'netease:3778678', 'netease:3779629', 'netease:19723756',
-  'kugou:8888', 'kugou:74534', 'kugou:6666',
-]
-
 const charts = ref([])
 const selectedKeys = ref([])
 const activeKey = ref('')
+const chartQuery = ref('')
 const lastUpdated = ref(null)
 const rankings = ref({ records: [], summary: null, fetched_at: null })
 const rankingsLoading = ref(false)
@@ -109,6 +122,18 @@ const compareRefresh = ref(0)
 const selectedChartInfos = computed(() =>
   charts.value.filter((c) => selectedKeys.value.includes(c.key))
 )
+const filteredSelectedChartInfos = computed(() => {
+  const keyword = chartQuery.value.trim().toLowerCase()
+  if (!keyword) return selectedChartInfos.value
+  return selectedChartInfos.value.filter((c) => {
+    const label = platformLabel(c.platform)
+    return (
+      String(c.chart_name || '').toLowerCase().includes(keyword) ||
+      String(c.key || '').toLowerCase().includes(keyword) ||
+      label.toLowerCase().includes(keyword)
+    )
+  })
+})
 const activeChart = computed(
   () => selectedChartInfos.value.find((c) => c.key === activeKey.value) || null
 )
@@ -121,7 +146,7 @@ async function loadCharts() {
   const data = await api.listCharts()
   charts.value = data.charts || []
   const valid = new Set(charts.value.map((c) => c.key))
-  selectedKeys.value = DEFAULT_KEYS.filter((k) => valid.has(k))
+  selectedKeys.value = HOT_CHART_KEYS.filter((k) => valid.has(k))
   if (selectedKeys.value.length) activeKey.value = selectedKeys.value[0]
 }
 
@@ -348,14 +373,34 @@ button, input, select {
   gap: 10px;
 }
 
-.toolbar select {
+.toolbar select,
+.chart-filter-input {
   background: rgba(30, 27, 75, 0.75);
   color: var(--text-main);
   border: 1px solid var(--card-border);
   border-radius: 8px;
   padding: 6px 10px;
-  font-size: 16px;
-  max-width: 320px;
+  font-size: 15px;
+}
+
+.toolbar select {
+  max-width: 260px;
+}
+
+.chart-filter-input {
+  width: 220px;
+  max-width: 46vw;
+  border-radius: 999px;
+  outline: none;
+}
+
+.chart-filter-input:focus {
+  border-color: var(--primary-b);
+  box-shadow: 0 0 10px rgba(165, 180, 252, 0.35);
+}
+
+.chart-filter-input::placeholder {
+  color: rgba(199, 210, 254, 0.65);
 }
 
 .muted {

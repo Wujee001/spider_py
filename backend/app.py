@@ -44,7 +44,7 @@ def configure_logging(config) -> None:
     """初始化 MlnLog：设级别为 config.log_level，日志文件写到 config.log_file。
 
     调用者: create_app
-    约束: logs/mlnlog.py 原样使用，不修改；只在校验入口调用一次
+    约束: 不改 logs/mlnlog.py；每次 create_app 初始化一次，非法级别回退 INFO。
     说明: 相对日志路径按项目根解析；非法级别回退 INFO；控制台输出开启。
     """
     from mlnlog import LogLevel, MlnLog

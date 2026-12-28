@@ -18,6 +18,17 @@
       <span class="count">已选 {{ modelValue.length }} / {{ charts.length }}</span>
     </div>
 
+    <div class="selector-search">
+      <input
+        v-model="query"
+        type="search"
+        class="search-input"
+        placeholder="输入关键词筛选榜单…"
+        aria-label="筛选榜单关键词"
+      />
+      <span v-if="query.trim()" class="filter-hint">匹配 {{ filteredCount }} 个</span>
+    </div>
+
     <div class="quick-actions">
       <button class="btn btn-small" @click="selectAll">全选</button>
       <button class="btn btn-small" @click="clearAll">清空</button>
@@ -25,6 +36,7 @@
     </div>
 
     <div class="scroll-area">
+      <div v-if="!groups.length" class="empty-tip">没有匹配「{{ query.trim() }}」的榜单</div>
       <div v-for="group in groups" :key="group.platform" class="platform-group">
         <div class="group-head">
           <span class="platform-name">{{ group.label }}</span>
@@ -52,7 +64,8 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { HOT_CHART_KEYS } from '../hotCharts'
 
 const props = defineProps({
   charts: { type: Array, default: () => [] },
@@ -67,21 +80,29 @@ const PLATFORMS = [
   { platform: 'kugou', label: '酷狗' },
 ]
 
-// 「选热门 9 榜」的固定清单（与 App.vue 默认勾选一致）
-const HOT_KEYS = [
-  'qq:hot', 'qq:new', 'qq:rising',
-  'netease:3778678', 'netease:3779629', 'netease:19723756',
-  'kugou:8888', 'kugou:74534', 'kugou:6666',
-]
-
 const selectedSet = computed(() => new Set(props.modelValue))
+const query = ref('')
 
-const groups = computed(() =>
-  PLATFORMS.map((p) => ({
+const groups = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  return PLATFORMS.map((p) => ({
     platform: p.platform,
     label: p.label,
-    charts: props.charts.filter((c) => c.platform === p.platform),
+    charts: props.charts.filter((c) => {
+      if (c.platform !== p.platform) return false
+      if (!keyword) return true
+      return (
+        String(c.chart_name || '').toLowerCase().includes(keyword) ||
+        String(c.key || '').toLowerCase().includes(keyword) ||
+        p.label.toLowerCase().includes(keyword) ||
+        p.platform.toLowerCase().includes(keyword)
+      )
+    }),
   })).filter((g) => g.charts.length)
+})
+
+const filteredCount = computed(() =>
+  groups.value.reduce((sum, g) => sum + g.charts.length, 0)
 )
 
 function setSelected(keys) {
@@ -114,19 +135,20 @@ function clearAll() {
 }
 
 function selectHot() {
-  setSelected(HOT_KEYS)
+  setSelected(HOT_CHART_KEYS)
 }
 
 function selectGroup(platform) {
   const keys = new Set(props.modelValue)
-  props.charts.filter((c) => c.platform === platform).forEach((c) => keys.add(c.key))
+  // 有筛选词时只操作当前筛选可见的榜单
+  const visible = groups.value.find((g) => g.platform === platform)?.charts || []
+  visible.forEach((c) => keys.add(c.key))
   setSelected(props.charts.map((c) => c.key).filter((k) => keys.has(k)))
 }
 
 function clearGroup(platform) {
-  const drop = new Set(
-    props.charts.filter((c) => c.platform === platform).map((c) => c.key)
-  )
+  const visible = groups.value.find((g) => g.platform === platform)?.charts || []
+  const drop = new Set(visible.map((c) => c.key))
   setSelected(props.modelValue.filter((k) => !drop.has(k)))
 }
 </script>
@@ -154,6 +176,44 @@ function clearGroup(platform) {
 }
 
 .count {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.selector-search {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.search-input {
+  width: 100%;
+  background: rgba(30, 27, 75, 0.75);
+  color: var(--text-main);
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 14px;
+  outline: none;
+}
+
+.search-input:focus {
+  border-color: var(--primary-b);
+  box-shadow: 0 0 10px rgba(165, 180, 252, 0.35);
+}
+
+.search-input::placeholder {
+  color: rgba(199, 210, 254, 0.65);
+}
+
+.filter-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.empty-tip {
+  padding: 12px 4px;
   font-size: 14px;
   color: var(--text-muted);
 }

@@ -32,6 +32,7 @@ PAGE_SIZE = 50
 MAX_PAGES = 10
 
 # 榜单清单（实测自 fcg_myqq_toplist.fcg，写死；变更时只改这里）
+# topId=201(MV)/75(有声) 在该接口无有效歌曲明细，已剔除，避免空榜/占位数据
 # (topId, chart_key, chart_name)
 QQ_CHARTS: tuple[tuple[int, str, str], ...] = (
     (4, "pop_index", "流行指数"),
@@ -49,7 +50,6 @@ QQ_CHARTS: tuple[tuple[int, str, str], ...] = (
     (60, "douyin", "抖音热歌"),
     (29, "soundtrack", "影视金曲"),
     (17, "japan", "日本"),
-    (201, "mv", "MV"),
     (36, "ktv", "K歌金曲"),
     (61, "taiwan", "台湾地区"),
     (63, "dj", "DJ舞曲"),
@@ -58,7 +58,6 @@ QQ_CHARTS: tuple[tuple[int, str, str], ...] = (
     (67, "song_recognize", "听歌识曲"),
     (72, "anime", "动漫音乐"),
     (73, "game", "游戏音乐"),
-    (75, "audiobook", "有声"),
 )
 
 
@@ -75,7 +74,7 @@ class QQAdapter(RankAdapter):
         self._req = request_config or RequestConfig()
 
     def list_charts(self) -> list[ChartInfo]:
-        """返回 QQ音乐全部可抓榜单（25 个，来自写死的 QQ_CHARTS 常量，不联网）。
+        """返回 QQ音乐全部可抓榜单（23 个，来自写死的 QQ_CHARTS 常量，不联网）。
 
         调用者: services/registry.py :: list_all_charts
 
@@ -178,7 +177,9 @@ class QQAdapter(RankAdapter):
 
             items = data.get("songlist") or []
             for index, item in enumerate(items):
-                song = item.get("data") or {}
+                song = item.get("data") if isinstance(item, dict) else None
+                if not isinstance(song, dict):
+                    continue
                 singers = [
                     str(s.get("name") or "")
                     for s in (song.get("singer") or [])

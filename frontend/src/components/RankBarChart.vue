@@ -2,7 +2,7 @@
 组件：Top10 柱状图
 
 用 ECharts 绘制当前榜单 Top10 歌曲的柱状图：
-有分数（summary.with_score > 0）时纵轴为 score；否则纵轴为 rank 且反转（第 1 名在最上）。
+有分数时纵轴为 score；否则纵轴为 rank 且反转（第 1 名在最上）。
 被 App.vue 使用；数据来自父组件传入的榜单数据。
 
 作者：      @Wujee001
@@ -25,7 +25,6 @@ import * as echarts from 'echarts'
 
 const props = defineProps({
   records: { type: Array, default: () => [] },
-  summary: { type: Object, default: null },
 })
 
 const chartEl = ref(null)
@@ -109,7 +108,7 @@ onMounted(() => {
   }
 })
 
-watch(() => [props.records, props.summary], renderChart, { deep: true })
+watch(() => props.records, renderChart, { deep: true })
 
 onBeforeUnmount(() => {
   if (resizeObserver) resizeObserver.disconnect()

@@ -26,7 +26,6 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 
 const props = defineProps({
-  songTitle: { type: String, default: '' },
   points: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
 })

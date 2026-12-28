@@ -81,7 +81,7 @@ class SongRecord:
     def from_dict(cls, data: dict[str, Any]) -> "SongRecord":
         """从字典（CSV 行）还原记录对象，并把 rank / score 转回数值。
 
-        调用者: services/storage.py 读回 CSV 时, tests
+        调用者: tests 及需要按字典还原记录的场景
         边界: score 为 ""/None/"None" → None；可空字段缺失用默认值。
 
         参数:

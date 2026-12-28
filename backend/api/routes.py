@@ -2,7 +2,7 @@
 """
 REST 接口模块
 
-提供 /api/charts、/api/crawl、/api/rankings、/api/trend、/api/compare、/api/status 六个接口。
+提供 /api/charts、/api/crawl、/api/rankings、/api/trend、/api/compare、/api/status、/api/chat 七个接口。
 被 app.py 注册为蓝图；统一返回 JSON，错误形如 {"error": "说明"}。
 
 作者：
@@ -21,12 +21,42 @@ from flask import Blueprint, Response, current_app, jsonify, request
 
 from backend.config import load_config
 from backend.models import SongRecord
-from backend.services import analysis, crawler, registry, storage
+from backend.services import analysis, chat, crawler, registry, storage
 
 # ==============================================================================
 # 蓝图定义
 # ==============================================================================
 bp = Blueprint("api", __name__, url_prefix="/api")
+
+
+def _records_from_df(df, platform: str, chart_key: str) -> tuple[list[SongRecord], str, str]:
+    """把 storage.load_latest 返回的 DataFrame 转成 SongRecord 列表，并带出榜单名与更新时间。"""
+    records: list[SongRecord] = []
+    chart_name = ""
+    fetched_at = ""
+    for row in df.to_dict(orient="records"):
+        score = row.get("score")
+        if score is None or (isinstance(score, float) and math.isnan(score)):
+            score_value = None
+        else:
+            score_value = float(score)
+        record = SongRecord(
+            platform=str(row.get("platform") or platform),
+            chart_key=str(row.get("chart_key") or chart_key),
+            chart_name=str(row.get("chart_name") or ""),
+            rank=int(row.get("rank") or 0),
+            title=str(row.get("title") or ""),
+            artist=str(row.get("artist") or ""),
+            score=score_value,
+            fetched_at=str(row.get("fetched_at") or ""),
+            batch_id=str(row.get("batch_id") or ""),
+        )
+        records.append(record)
+        if not chart_name:
+            chart_name = record.chart_name
+        if not fetched_at:
+            fetched_at = record.fetched_at
+    return records, chart_name, fetched_at
 
 
 # ==============================================================================
@@ -108,37 +138,15 @@ def get_rankings() -> Response:
             }
         )
 
-    records: list[dict] = []
-    for row in df.to_dict(orient="records"):
-        score = row.get("score")
-        if score is None or (isinstance(score, float) and math.isnan(score)):
-            score_value = None
-        else:
-            score_value = float(score)
-        records.append(
-            {
-                "platform": str(row.get("platform") or ""),
-                "chart_key": str(row.get("chart_key") or ""),
-                "chart_name": str(row.get("chart_name") or ""),
-                "rank": int(row.get("rank") or 0),
-                "title": str(row.get("title") or ""),
-                "artist": str(row.get("artist") or ""),
-                "score": score_value,
-                "fetched_at": str(row.get("fetched_at") or ""),
-                "batch_id": str(row.get("batch_id") or ""),
-            }
-        )
-
-    fetched_at = records[0]["fetched_at"] if records else None
-    summary = analysis.summarize_chart(
-        [SongRecord.from_dict(item) for item in records]
-    )
+    song_records, _, fetched_at = _records_from_df(df, platform, chart_key)
+    records = [record.to_dict() for record in song_records]
+    summary = analysis.summarize_chart(song_records)
     return jsonify(
         {
             "platform": platform,
             "chart_key": chart_key,
             "total": len(records),
-            "fetched_at": fetched_at,
+            "fetched_at": fetched_at or None,
             "records": records,
             "summary": summary,
         }
@@ -215,3 +223,65 @@ def get_status() -> Response:
     """
     config = current_app.config.get("APP_CONFIG") or load_config()
     return jsonify({"last_updated": storage.get_last_updated(config.data_file)})
+
+
+@bp.post("/chat")
+def post_chat() -> Response:
+    """POST /api/chat：基于当前榜单数据与用户多轮对话。
+
+    调用者: 前端 client.js :: chat（ChatPanel 组件）
+    请求体: {"platform": "qq", "chart_key": "hot",
+             "messages": [{"role": "user", "content": "第一名是谁？"}]}
+    说明: 只调用大模型，不做本地兜底；只保留最后 20 条合法消息，单条最多 2000 字。
+    返回: {reply, model, platform, chart_key, chart_name, total}；
+          请求体非法 → 400；未配置密钥 → 402；上游鉴权/额度/限流或失败 → 对应错误码。
+    """
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "请求体需为 JSON 对象"}), 400
+
+    platform = str(body.get("platform") or "").strip()
+    chart_key = str(body.get("chart_key") or "").strip()
+    if not platform or not chart_key:
+        return jsonify({"error": "缺少参数 platform / chart_key"}), 400
+
+    raw_messages = body.get("messages")
+    if not isinstance(raw_messages, list) or not raw_messages:
+        return jsonify({"error": "messages 需为非空数组"}), 400
+
+    messages: list[dict[str, str]] = []
+    for item in raw_messages[-20:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = str(item.get("content") or "").strip()
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content[:2000]})
+    if not messages or messages[-1]["role"] != "user":
+        return jsonify({"error": "messages 最后一条需为用户消息"}), 400
+
+    config = current_app.config.get("APP_CONFIG") or load_config()
+    if not (config.llm.api_key or "").strip():
+        return jsonify({"error": "未配置大模型密钥：请在项目根目录的 .env 中设置 LLM_API_KEY"}), 402
+
+    df = storage.load_latest(config.data_file, platform, chart_key)
+    records, chart_name, fetched_at = _records_from_df(df, platform, chart_key)
+    all_df = storage.load_all_latest(config.data_file)
+    all_records, _, _ = _records_from_df(all_df, "", "")
+
+    try:
+        data = chat.chat_reply(
+            config.llm,
+            platform,
+            chart_key,
+            chart_name or chart_key,
+            fetched_at,
+            records,
+            messages,
+            all_records=all_records,
+        )
+    except chat.LLMKeyMissingError as exc:
+        return jsonify({"error": str(exc)}), 402
+    except chat.LLMCallError as exc:
+        return jsonify({"error": str(exc)}), exc.status_code
+    return jsonify(data)
