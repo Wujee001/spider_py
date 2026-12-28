@@ -1,0 +1,24 @@
+<!--
+单页入口 HTML
+
+挂载 #app 给 src/main.js；页面背景图由 App.vue 的样式引入。
+由 Vite 构建为 frontend/dist/index.html，post-run 由 Flask 托管。
+
+作者：      @Wujee001
+创建日期：  2026-12-28
+版本：      1.0.0
+
+许可证：内部使用，未经许可不得传播。
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>音乐排行榜爬虫 · 三平台对比</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

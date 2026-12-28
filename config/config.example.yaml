@@ -1,0 +1,27 @@
+# 配置模板（示例）
+#
+# 复制为 config/config.yaml 后按需修改；config.yaml 为本地配置，不入库。
+# 本项目不含任何密钥；如以后加入，请走环境变量，不写在此文件。
+#
+# 作者：@Wujee001  创建日期：2026-12-28  版本：1.0.0
+# 许可证：内部使用，未经许可不得传播。
+
+server:
+  host: 127.0.0.1        # 仅本机访问
+  port: 5000
+  auto_open: true        # python run.py 启动后自动开浏览器
+
+storage:
+  data_file: data/rankings.csv   # 历史数据（追加写，不入库）
+
+log:
+  level: INFO            # DEBUG / INFO / WARN / ERROR
+  file: logs/mln_spider.log
+
+request:
+  timeout: 10            # 单次请求超时（秒）
+  retries: 3             # 失败重试次数
+  delay: 0.5             # 请求间隔（秒），防限流
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+chart_selection: []      # 空 = 全抓；也可写 ["qq:hot", "kugou:top500"] 之类

@@ -1,0 +1,182 @@
+[项目] music_rank（音乐排行榜爬虫）    [形态] 本地 Web（Flask 后端 + Vue3/Vite 前端）    [根目录] D:\desk_item\Python\spider_py    [版本] 1.0.0    [环境] conda: spider (Python 3.12.16) + node v22.23.2 / npm 10.9.8
+
+[目录]
+spider_py/
+├─ run.py                    # 启动入口：起 Flask + 自动打开浏览器
+├─ backend/
+│  ├─ __init__.py
+│  ├─ app.py                 # create_app()：装配 Flask、日志、静态托管
+│  ├─ config.py              # 配置加载与默认值
+│  ├─ models.py              # ChartInfo / SongRecord / CrawlResult
+│  ├─ api/
+│  │  ├─ __init__.py
+│  │  └─ routes.py           # REST 接口蓝图
+│  ├─ adapters/
+│  │  ├─ __init__.py
+│  │  ├─ base.py             # 适配器基类 + 带重试的 JSON 请求
+│  │  ├─ qq.py               # QQ音乐榜单适配器
+│  │  ├─ netease.py          # 网易云音乐榜单适配器
+│  │  └─ kugou.py            # 酷狗音乐榜单适配器
+│  └─ services/
+│     ├─ __init__.py
+│     ├─ registry.py         # 平台适配器注册表、榜单列表、选择解析
+│     ├─ crawler.py          # 抓取编排
+│     ├─ cleaner.py          # 清洗去重
+│     ├─ storage.py          # CSV 追加与查询
+│     └─ analysis.py         # 统计、跨平台对比、趋势
+├─ frontend/                 # Vite + Vue3（背景图 assets/bg.png）
+│  ├─ package.json  vite.config.js  index.html
+│  └─ src/ main.js App.vue api/client.js components/*.vue assets/bg.png
+├─ config/config.example.yaml
+├─ data/rankings.csv         # 历史数据（不入库）
+├─ docs/ARCHITECTURE.txt functions.txt
+├─ logs/mlnlog.py（已有，不改） + mln_spider.log（不入库）
+├─ tests/
+└─ requirements.txt  README.md  .gitignore
+
+[模块] backend/config.py
+  职责: 读取 config/config.yaml，缺失时回退内置默认值
+  输入: 配置文件路径
+  输出: AppConfig
+  依赖: pyyaml, dataclasses
+  异常: 配置文件格式非法时抛 ValueError（需明确信息）
+  日志: 无（纯配置）
+  待办: load_config / default_config / _merge 三个函数待商谈实现
+
+[模块] backend/models.py
+  职责: 统一数据结构
+  输入: 无
+  输出: ChartInfo, SongRecord, CrawlResult
+  依赖: dataclasses
+  异常: 缺字段时 from_dict 抛 KeyError 或 ValueError（待定）
+  日志: 无
+  待办: key()/to_dict()/from_dict()/to_dict() 待实现
+
+[模块] backend/adapters/base.py
+  职责: 定义适配器基类 + 带重试/延时的 JSON 请求封装
+  输入: url、params、headers、retries、delay
+  输出: dict（JSON）
+  依赖: requests, logging 模块 mlnlog
+  异常: AdapterError（重试耗尽/HTTP 非 200/非 JSON）
+  日志: 每次重试 WARN，最终失败 ERROR
+  待办: fetch_json 实现
+
+[模块] backend/adapters/{qq,netease,kugou}.py
+  职责: 调用各平台榜单接口，映射成 SongRecord
+  输入: chart_key
+  输出: list[SongRecord]
+  依赖: base.py, models.py
+  异常: 由 base 抛 AdapterError
+  日志: 开始/结束/条数 INFO
+  待办: 榜单清单与接口地址需实测后写进实现
+
+[模块] backend/services/registry.py
+  职责: 平台 → 适配器实例；汇总全部榜单；解析前端勾选
+  输入: 无 / 勾选 key 列表（"platform:chart_key"）
+  输出: dict[platform, adapter] / list[ChartInfo] / 解析后的 (platform, chart_key) 列表
+  依赖: adapters
+  异常: 非法 key 忽略并 WARN
+  日志: WARN 非法 key
+  待办: 实现
+
+[模块] backend/services/crawler.py
+  职责: 按选择逐榜抓取，汇总成 CrawlResult；单榜失败不影响其他榜
+  输入: 勾选列表
+  输出: CrawlResult
+  依赖: registry, cleaner, storage
+  异常: 捕获每榜异常写入 errors 字段
+  日志: INFO 开始/结束，ERROR 单榜失败（带 traceback）
+  待办: 实现
+
+[模块] backend/services/cleaner.py
+  职责: 去空、去重、按 rank 排序、统一字段
+  输入: list[SongRecord]
+  输出: list[SongRecord]
+  依赖: models
+  异常: 无
+  日志: INFO 丢弃条数
+  待办: 实现
+
+[模块] backend/services/storage.py
+  职责: 追加写 data/rankings.csv，查询最新一批/历史/最后更新时间
+  输入: records / 查询条件
+  输出: 写入行数 / DataFrame / str|None
+  依赖: pandas, csv, os, pathlib
+  异常: 文件损坏时抛 StorageError（待定）
+  日志: INFO 写入条数
+  待办: 实现
+
+[模块] backend/services/analysis.py
+  职责: 榜单统计、跨平台同曲对比、单曲名次趋势
+  输入: DataFrame / 查询条件
+  输出: dict / list[dict]
+  依赖: pandas, storage
+  异常: 无
+  日志: 无
+  待办: 实现
+
+[模块] backend/api/routes.py
+  职责: HTTP 接口蓝图
+  输入: 请求参数
+  输出: JSON 响应
+  依赖: Flask, services
+  异常: 统一错误 JSON {error: msg}，状态码 400/404/500
+  日志: INFO 每次抓取请求
+  待办: 实现
+
+[模块] backend/app.py
+  职责: 创建 Flask 应用、初始化日志、挂蓝图、托管 frontend/dist
+  输入: 配置路径
+  输出: Flask app
+  依赖: Flask, config, routes, mlnlog
+  异常: 缺 dist 时不影响启动，首页提示先 build
+  日志: 初始化 MlnLog
+  待办: 实现
+
+[模块] run.py
+  职责: 入口：检查 dist → 启动 Flask → 延迟自动打开浏览器
+  输入: 命令行参数（可选）
+  输出: 进程退出码
+  依赖: backend.app, webbrowser, threading
+  异常: 端口占用要给出可读提示
+  日志: INFO 启动地址
+  待办: 实现
+
+[模块] frontend/*
+  职责: 单页界面：榜单勾选 + 更新按钮 + 更新时间 + 表格/图表
+  输入: /api 接口
+  输出: 页面
+  依赖: vue, vite, echarts, axios
+  待办: 组件内部逻辑待商量
+
+[数据流]
+点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.csv → 返回 batch_id / fetched_at →
+前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← storage 历史序列；GET /api/compare ← analysis 同曲跨平台
+
+CSV 字段: platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id
+
+[依赖]
+Python: requests, pandas, PyYAML, Flask, pytest(dev)  （版本锁在 requirements.txt）
+前端: vue, vite, @vitejs/plugin-vue, echarts, axios  （锁在 frontend/package.json）
+
+[配置] config/config.example.yaml
+  server.host 127.0.0.1 | server.port 5000 | server.auto_open true
+  storage.data_file data/rankings.csv
+  log.level INFO | log.file logs/mln_spider.log
+  request.timeout 10 | request.retries 3 | request.delay 0.5 | request.user_agent Mozilla/5.0 ...
+  chart_selection: [] 说明：可选配置，默认全部
+
+[不做]
+  - 不部署云服务器（只本机 localhost）
+  - 不做数据库（只 CSV）
+  - 不做后台定时抓取（只手动点更新）
+  - 不做登录态、付费曲目、代理池
+  - 不用 matplotlib（可视化全走 ECharts）
+
+[验收]
+  1) conda spider 环境下 python run.py 能起服务并自动打开 http://127.0.0.1:5000
+  2) 页面能勾选三平台榜单、点更新能抓到数据并写入 data/rankings.csv
+  3) 页面顶部显示「数据最新更新时间」
+  4) 表格 + Top10 柱状图 + 历史趋势折线 + 跨平台对比 正常渲染
+  5) 背景图正常显示
+  6) pytest 全过
