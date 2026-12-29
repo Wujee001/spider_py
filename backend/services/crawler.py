@@ -2,7 +2,7 @@
 """
 抓取编排模块
 
-按勾选榜单逐榜抓取、清洗、追加写入 CSV，并汇总成 CrawlResult；
+按勾选榜单逐榜抓取、清洗、追加写入 SQLite，并汇总成 CrawlResult；
 单榜失败只记录到 errors，不影响其他榜。
 
 作者：
@@ -41,7 +41,7 @@ def crawl_one(platform: str, chart_key: str, batch_id: str, fetched_at: str) -> 
 
     调用者: crawl_charts
     日志: INFO 开始与条数；异常打 ERROR 后向上抛。
-    说明: 不写 CSV、不重试（重试在 base.fetch_json 内）。
+    说明: 不写数据库、不重试（重试在 base.fetch_json 内）。
     """
     adapters = registry.get_adapters()
     adapter = adapters.get(platform)
@@ -65,19 +65,19 @@ def crawl_one(platform: str, chart_key: str, batch_id: str, fetched_at: str) -> 
 
 
 def crawl_charts(selected: list[str], config) -> CrawlResult:
-    """抓取前端勾选的全部榜单，清洗后写 CSV，返回汇总结果。
+    """抓取前端勾选的全部榜单，清洗后写数据库，返回汇总结果。
 
     调用者: api/routes.py :: post_crawl
-    日志: INFO 开始/结束，EXCEPTION 单榜失败（带 traceback）；无数据时 WARN 不写 CSV。
-    说明: 单榜失败只记入 errors 并继续其它榜；成功的数据照常追加写 CSV；
-          全部失败或没有有效榜单时不写 CSV，返回 total=0 的 CrawlResult。
+    日志: INFO 开始/结束，EXCEPTION 单榜失败（带 traceback）；无数据时 WARN 不写数据库。
+    说明: 单榜失败只记入 errors 并继续其它榜；成功的数据照常追加写数据库；
+          全部失败或没有有效榜单时不写数据库，返回 total=0 的 CrawlResult。
     """
     batch_id = new_batch_id()
     fetched_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     pairs = registry.resolve_charts(selected)
     if not pairs:
-        MLN_LOG_WARN("没有可抓取的榜单，本次更新结束（不写 CSV）")
+        MLN_LOG_WARN("没有可抓取的榜单，本次更新结束（不写数据库）")
         return CrawlResult(
             batch_id=batch_id, fetched_at=fetched_at, total=0, per_chart={}, errors={}
         )
@@ -101,7 +101,7 @@ def crawl_charts(selected: list[str], config) -> CrawlResult:
     if all_records:
         storage.append_records(all_records, config.data_file)
     else:
-        MLN_LOG_WARN("本次没有抓到任何数据，不写 CSV")
+        MLN_LOG_WARN("本次没有抓到任何数据，不写数据库")
 
     total = sum(per_chart.values())
     MLN_LOG_INFO(

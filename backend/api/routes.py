@@ -298,7 +298,7 @@ def post_chat() -> Response:
     调用者: 前端 client.js :: chat（ChatPanel 组件）
     请求体: {"platform": "qq", "chart_key": "hot",
              "messages": [{"role": "user", "content": "第一名是谁？"}]}
-    说明: 只调用大模型，不做本地兜底；只保留最后 20 条合法消息，单条最多 2000 字。
+    说明: 调用大模型，保留最后 20 条合法消息，单条最多 2000 字。
     返回: {reply, model, platform, chart_key, chart_name, total}；
           请求体非法 → 400；未配置密钥 → 402；上游鉴权/额度/限流或失败 → 对应错误码。
     """

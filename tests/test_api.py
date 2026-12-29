@@ -22,7 +22,7 @@ from backend.app import create_app
 
 @pytest.fixture
 def client(tmp_path):
-    data_file = (tmp_path / "rankings.csv").as_posix()
+    data_file = (tmp_path / "rankings.db").as_posix()
     log_file = (tmp_path / "test.log").as_posix()
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(

@@ -2,7 +2,7 @@
 """
 存储模块测试
 
-覆盖 CSV 初始化、追加写、最新批次读取、最后更新时间读取。
+覆盖 SQLite 初始化、追加写、最新批次读取、最后更新时间读取。
 被 pytest 执行。
 
 作者：
@@ -14,6 +14,10 @@
 许可证：内部使用，未经许可不得传播。
 
 """
+
+import sqlite3
+
+import pytest
 
 from backend.services import storage
 
@@ -31,8 +35,19 @@ def test_append_and_load_latest(tmp_data_file, sample_records) -> None:
 
 
 def test_get_last_updated_empty(tmp_data_file) -> None:
-    """文件不存在时最后更新时间返回 None。"""
+    """数据库不存在时最后更新时间返回 None。"""
     assert storage.get_last_updated(tmp_data_file) is None
+
+
+def test_ensure_rejects_wrong_schema(tmp_path) -> None:
+    """已有 rankings 表字段不对时 ensure_data_file 抛 ValueError，不覆盖原表。"""
+    path = str(tmp_path / "bad.db")
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE rankings (id INTEGER PRIMARY KEY, platform TEXT)")
+    conn.commit()
+    conn.close()
+    with pytest.raises(ValueError):
+        storage.ensure_data_file(path)
 
 
 def test_load_all_latest_keeps_each_chart_latest(tmp_data_file, sample_records) -> None:

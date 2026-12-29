@@ -38,8 +38,8 @@ os.environ["LLM_API_KEY"] = ""  # 测试环境强制未配置密钥，避免读�
 # ==============================================================================
 @pytest.fixture
 def tmp_data_file(tmp_path: Path) -> str:
-    """返回一个临时 CSV 路径（文件尚未创建）。"""
-    return str(tmp_path / "rankings.csv")
+    """返回一个临时 SQLite 数据库路径（文件尚未创建）。"""
+    return str(tmp_path / "rankings.db")
 
 
 @pytest.fixture

@@ -54,7 +54,7 @@ class AppConfig:
     host: str = "127.0.0.1"
     port: int = 5000
     auto_open: bool = True
-    data_file: str = "data/rankings.csv"
+    data_file: str = "data/rankings.db"
     log_level: str = "INFO"
     log_file: str = "logs/mln_spider.log"
     request: RequestConfig = field(default_factory=RequestConfig)
@@ -108,7 +108,7 @@ def default_config() -> dict[str, Any]:
             "auto_open": True,
         },
         "storage": {
-            "data_file": "data/rankings.csv",
+            "data_file": "data/rankings.db",
         },
         "log": {
             "level": "INFO",

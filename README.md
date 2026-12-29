@@ -1,6 +1,6 @@
 # 基于 Python 的三平台音乐排行榜爬虫与可视化分析系统
 
-> 抓取 QQ 音乐 / 网易云音乐 / 酷狗 的公开榜单，清洗后沉淀为 CSV 历史数据，
+> 抓取 QQ 音乐 / 网易云音乐 / 酷狗 的公开榜单，清洗后沉淀为 SQLite 历史数据，
 > 通过本地 Web 页面完成勾选抓取、榜单查看、Top10 柱状图、单曲趋势、跨平台同曲对比与 AI 榜单问答。
 
 作者：@Wujee001 · 面向对象程序综合设计
@@ -12,7 +12,7 @@
 - **解耦适配器**：`backend/adapters/` 下每个平台一个独立适配器，统一继承 `RankAdapter`，新增平台只需加一个文件
 - **抓取健壮性**：统一超时、重试、请求间隔与自定义 User-Agent；单个榜单失败不影响其他榜单，错误汇总返回
 - **清洗与去重**：空白规整、空标题丢弃、同榜同名去重、按名次稳定排序并连续重编号
-- **CSV 历史数据**：每次抓取追加写入 `data/rankings.csv`（平台、榜单、名次、歌曲、歌手、分数、抓取时间、批次号）
+- **SQLite 历史数据**：每次抓取追加写入 `data/rankings.db` 的 `rankings` 表（平台、榜单、名次、歌曲、歌手、分数、抓取时间、批次号），按 `(platform, chart_key, fetched_at)` 建索引
 - **可视化分析**：ECharts 绘制 Top10 柱状图、单曲近 7/14/30 天按日名次趋势折线（QQ/酷狗缺失日期按需抓平台历史，网易云仅本地快照，缺失日期留空）、三平台同曲对比柱状图
 - **AI 榜单问答**：基于当前榜单 + 三平台全库检索（按问题匹配歌手/歌名命中的榜单名次，并附各榜榜首速览）与用户多轮对话，可问榜首、歌曲名次、某位歌手在哪些榜单上榜、各平台榜首对比等；未配置密钥返回 402，不做本地兜底
 - **统一日志**：项目自研分级日志模块 `logs/mlnlog.py`，支持彩色控制台输出与文件持久化
@@ -23,7 +23,7 @@
 |---|---|
 | 后端 | Python 3.12、Flask、requests、pandas、PyYAML |
 | 前端 | Vue 3、Vite、ECharts、axios、marked、DOMPurify |
-| 数据存储 | CSV 文件（`data/rankings.csv`） |
+| 数据存储 | SQLite 数据库（`data/rankings.db`，Python 标准库 `sqlite3`） |
 | 日志 | 自研分级日志 `logs/mlnlog.py` |
 | 大模型 | OpenAI 兼容 `/chat/completions`（默认 xKiro，可替换） |
 | 测试 | pytest |
@@ -40,14 +40,14 @@ flowchart LR
     A1 & A2 & A3 --> B[带重试的 JSON 请求<br/>adapters/base.py]
     F --> C[crawler<br/>抓取编排]
     C --> D[cleaner<br/>清洗去重]
-    D --> S[storage<br/>CSV 追加 / 查询]
+    D --> S[storage<br/>SQLite 写入 / 查询]
     F --> AN[analysis<br/>统计 / 对比 / 趋势]
     F --> I[chat<br/>大模型榜单问答]
     AN --> S
     I --> S
 ```
 
-**数据流**：前端勾选榜单 → `POST /api/crawl` → `registry` 解析选择 → 各适配器抓取 → `cleaner` 清洗 → `storage` 追加写入 CSV → 返回 `batch_id / fetched_at / total / per_chart / errors` → 前端刷新榜单、图表与问答。
+**数据流**：前端勾选榜单 → `POST /api/crawl` → `registry` 解析选择 → 各适配器抓取 → `cleaner` 清洗 → `storage` 追加写入 SQLite → 返回 `batch_id / fetched_at / total / per_chart / errors` → 前端刷新榜单、图表与问答。
 
 趋势图通过 `GET /api/trend` 读取按歌名+歌手过滤的本地快照；QQ/酷狗在近 30 天内缺失日期按需查询平台历史榜单并合并返回，网易云仅展示本地快照。
 
@@ -71,7 +71,7 @@ spider_py/
 │     ├─ api/client.js          # 接口请求封装
 │     └─ components/            # 更新栏、榜单选择、表格、柱状图、趋势、对比、AI 问答
 ├─ config/config.example.yaml   # 配置模板（复制为 config/config.yaml 本地使用）
-├─ data/rankings.csv            # 历史数据（不入库）
+├─ data/rankings.db             # SQLite 数据库（不入库）
 ├─ logs/mlnlog.py               # 分级日志模块 + 运行日志（日志文件不入库）
 ├─ docs/                        # 架构说明与函数清单
 └─ tests/                       # pytest 测试
@@ -110,7 +110,7 @@ pytest -q
 |---|---|---|
 | `server.host` / `server.port` | `127.0.0.1` / `5000` | 本地监听地址与端口 |
 | `server.auto_open` | `true` | 启动后自动打开浏览器 |
-| `storage.data_file` | `data/rankings.csv` | CSV 数据文件路径 |
+| `storage.data_file` | `data/rankings.db` | SQLite 数据库文件路径 |
 | `log.level` / `log.file` | `INFO` / `logs/mln_spider.log` | 日志级别与文件 |
 | `request.timeout` / `retries` / `delay` | `10` / `3` / `0.5` | 请求超时、重试次数、请求间隔（秒） |
 | `llm.api_key` / `llm.base_url` / `llm.model` | 空 / xKiro / `qwen/qwen3.7-flash:free` | 大模型接口配置 |
@@ -141,7 +141,7 @@ LLM_TIMEOUT=30
 | 方法 | 路径 | 参数 | 作用 |
 |---|---|---|---|
 | GET | `/api/charts` | 无 | 三平台全部榜单列表 `{charts, total}` |
-| POST | `/api/crawl` | `{"charts": ["qq:hot"]}` | 抓取所选榜单并写入 CSV |
+| POST | `/api/crawl` | `{"charts": ["qq:hot"]}` | 抓取所选榜单并写入 SQLite |
 | GET | `/api/rankings` | `platform`, `chart_key` | 某榜最新一批数据与统计摘要 |
 | GET | `/api/trend` | `platform`, `chart_key`, `title`, `artist?`, `days?` | 单曲近 days 天（默认 7）按日名次序列；传 `artist` 时按歌名+歌手匹配避免同名串数据；QQ/酷狗近 30 天缺失日期按需抓平台历史，网易云仅本地快照；返回 `note` 与每点 `source`（local/history/null） |
 | GET | `/api/compare` | `batch_id?`, `min_platforms?` | 跨平台同曲对比（默认至少 2 个平台） |
@@ -160,9 +160,9 @@ curl -X POST "http://127.0.0.1:5000/api/crawl" -H "Content-Type: application/jso
 
 ## 数据、日志与测试
 
-- **CSV 字段**：`platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id`
+- **数据表字段**：`rankings` 表含自增主键 `id` 与业务字段 `platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id`
 - **日志**：`logs/mln_spider.log`，记录抓取开始/结束、单榜失败、清洗结果、写入条数、问答调用情况
-- **测试**：`tests/` 覆盖清洗、存储、分析、历史回填、全库检索、问答与接口层，共 19 个用例
+- **测试**：`tests/` 覆盖清洗、存储、分析、历史回填、全库检索、问答与接口层，共 20 个用例
 
 ## 说明与边界
 

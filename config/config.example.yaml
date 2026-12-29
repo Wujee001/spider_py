@@ -12,7 +12,7 @@ server:
   auto_open: true        # python run.py 启动后自动开浏览器
 
 storage:
-  data_file: data/rankings.csv   # 历史数据（追加写，不入库）
+  data_file: data/rankings.db   # SQLite 数据库（追加写，不入库）
 
 log:
   level: INFO            # DEBUG / INFO / WARN / ERROR

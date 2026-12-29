@@ -1,6 +1,6 @@
-# 函数清单（66 项：64 项已实现 + 2 项基类抽象方法）
+# 函数清单（71 项：69 项已实现 + 2 项基类抽象方法）
 # 字段: 文件 | 函数 | 用处 | 调用者 | 被调用 | 入参 | 返回 | 状态
-# 更新: 2026-12-28 作者: @Wujee001
+# 更新: 2026-12-29 作者: @Wujee001
 
 # ---------- 根目录 ----------
 run.py | main() | 启动流程：读配置→建 app→开浏览器→运行服务 | __main__ | ensure_frontend_built, open_browser, backend.app.create_app | 无 | int 退出码 | 已实现
@@ -13,7 +13,7 @@ backend/config.py | default_config() | 返回内置默认配置字典 | load_con
 backend/config.py | _merge(base, override) | 递归合并配置 | load_config | 无 | dict, dict | dict | 已实现
 backend/config.py | load_config(path=None) | 读 YAML 与环境变量 → AppConfig，缺文件用默认 | app.create_app, run.main | default_config, _merge, _load_dotenv | path:str\|None | AppConfig | 已实现
 backend/models.py | ChartInfo.key() | 返回 "platform:chart_key" 唯一标识 | registry, routes | 无 | self | str | 已实现
-backend/models.py | SongRecord.to_dict() | 记录转字典（CSV/JSON） | storage, routes | 无 | self | dict | 已实现
+backend/models.py | SongRecord.to_dict() | 记录转字典（SQL/JSON） | storage, routes | 无 | self | dict | 已实现
 backend/models.py | SongRecord.from_dict(data) | 字典还原记录 | tests | 无 | dict | SongRecord | 已实现
 backend/models.py | CrawlResult.to_dict() | 抓取结果转字典 | routes.post_crawl | 无 | self | dict | 已实现
 backend/adapters/base.py | default_headers(user_agent) | 构造默认请求头 | fetch_json, 各 adapter | 无 | str | dict | 已实现
@@ -37,17 +37,22 @@ backend/services/registry.py | list_all_charts() | 汇总三家全部榜单 | ro
 backend/services/registry.py | resolve_charts(selected) | 解析勾选 key → (platform, chart_key) 列表 | routes.post_crawl, crawler.crawl_charts | get_adapters, mlnlog | list[str]\|None | list[tuple[str,str]] | 已实现
 backend/services/crawler.py | new_batch_id() | 生成批次号 | crawl_charts | 无 | 无 | str | 已实现
 backend/services/crawler.py | crawl_one(platform, chart_key, batch_id, fetched_at) | 抓单榜并补字段 | crawl_charts | registry, adapter.fetch_chart | 4 参 | list[SongRecord] | 已实现
-backend/services/crawler.py | crawl_charts(selected, config) | 抓勾选全部榜、清洗、写 CSV、汇总 | routes.post_crawl | registry.resolve_charts, crawl_one, cleaner.clean, storage.append_records | list[str], AppConfig | CrawlResult | 已实现
+backend/services/crawler.py | crawl_charts(selected, config) | 抓勾选全部榜、清洗、写 SQLite、汇总 | routes.post_crawl | registry.resolve_charts, crawl_one, cleaner.clean, storage.append_records | list[str], AppConfig | CrawlResult | 已实现
 backend/services/cleaner.py | normalize_text(text) | 清理空白字符 | clean | 无 | str | str | 已实现
 backend/services/cleaner.py | clean(records) | 去空、去重、按 rank 重排 | crawler.crawl_charts | normalize_text, mlnlog | list[SongRecord] | list[SongRecord] | 已实现
-backend/services/storage.py | ensure_data_file(path) | 确保 CSV 存在且表头正确 | append_records, create_app | 无 | str | None | 已实现
-backend/services/storage.py | append_records(records, path) | 追加写 CSV | crawler.crawl_charts | ensure_data_file | list[SongRecord], str | int | 已实现
-backend/services/storage.py | load_latest(path, platform=None, chart_key=None) | 取最新一批数据 | routes.get_rankings, routes.post_chat | pandas | str, str?, str? | DataFrame | 已实现
-backend/services/storage.py | load_all_latest(path) | 全库每个榜单各自最新一批数据 | routes.post_chat | pandas | str | DataFrame | 已实现
-backend/services/storage.py | load_history(path, platform, chart_key, title=None) | 取历史快照 | analysis.song_trend | pandas | str, str, str, str? | DataFrame | 已实现
-backend/services/storage.py | get_last_updated(path) | 全表最新 fetched_at | routes.get_status | pandas | str | str\|None | 已实现
+backend/services/storage.py | ensure_data_file(path) | 确保数据库与 rankings 表存在且字段正确 | append_records, create_app | sqlite3 | str | None | 已实现
+backend/services/storage.py | append_records(records, path) | 追加写 SQLite rankings 表 | crawler.crawl_charts | ensure_data_file, sqlite3 | list[SongRecord], str | int | 已实现
+backend/services/storage.py | load_latest(path, platform=None, chart_key=None) | 取最新一批数据 | routes.get_rankings, routes.post_chat | sqlite3, pandas | str, str?, str? | DataFrame | 已实现
+backend/services/storage.py | load_all_latest(path) | 全库每个榜单各自最新一批数据 | routes.post_chat | sqlite3, pandas | str | DataFrame | 已实现
+backend/services/storage.py | load_history(path, platform, chart_key, title=None) | 取历史快照 | analysis.song_trend | sqlite3, pandas | str, str, str, str? | DataFrame | 已实现
+backend/services/storage.py | load_all(path, batch_id=None) | 读全表数据（可按批次过滤） | analysis.cross_platform_compare | sqlite3, pandas | str, str? | DataFrame | 已实现
+backend/services/storage.py | get_last_updated(path) | 全表最新 fetched_at | routes.get_status | sqlite3, pandas | str | str\|None | 已实现
+backend/services/storage.py | _empty_frame() | 返回 9 列空 DataFrame | 各查询函数 | pandas | 无 | DataFrame | 已实现
+backend/services/storage.py | _connect(path) | 连接 SQLite（10 秒忙等待） | 各读写函数 | sqlite3 | str | Connection | 已实现
+backend/services/storage.py | _table_exists(conn) | 判断 rankings 表是否存在 | ensure_data_file, _query | 无 | Connection | bool | 已实现
+backend/services/storage.py | _query(path, sql, params=()) | 执行 SELECT 返回 DataFrame，库/表不存在返回空表 | 各查询函数 | _connect, _table_exists, pandas | str, str, tuple | DataFrame | 已实现
 backend/services/analysis.py | summarize_chart(records) | 单榜统计摘要 | routes.get_rankings | 无 | list[SongRecord] | dict | 已实现
-backend/services/analysis.py | cross_platform_compare(data_file, batch_id=None) | 跨平台同曲对比 | routes.get_compare | pandas, cleaner.normalize_text | str, str? | list[dict] | 已实现
+backend/services/analysis.py | cross_platform_compare(data_file, batch_id=None) | 跨平台同曲对比 | routes.get_compare | storage.load_all, cleaner.normalize_text | str, str? | list[dict] | 已实现
 backend/services/analysis.py | song_trend(data_file, platform, chart_key, title, days=7, remote_ranks=None, artist=None) | 近 days 天按日名次序列（本地优先，可按歌手过滤，缺失用 remote_ranks 平台历史补位，含 source） | routes.get_trend | storage.load_history | 7 参 | list[dict] | 已实现
 backend/services/chat.py | _last_user_message(messages) | 取对话最后一条用户消息 | chat_reply | 无 | list[dict] | str | 已实现
 backend/services/chat.py | _retrieval_context(question, all_records, limit=60) | 跨榜检索：命中歌手/歌名 + 各榜榜首速览 | chat_reply | 无 | 3 参 | str | 已实现

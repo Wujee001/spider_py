@@ -3,7 +3,7 @@
 数据模型模块
 
 定义榜单元信息、单条歌曲记录、一次抓取结果三个数据结构，
-供适配器、服务层、接口层共用；字段与 data/rankings.csv 列一一对应。
+供适配器、服务层、接口层共用；字段与 data/rankings.db 的 rankings 表字段一一对应。
 
 作者：
     @Wujee001
@@ -44,7 +44,7 @@ class ChartInfo:
 
 @dataclass
 class SongRecord:
-    """榜单里的一首歌（一行 CSV）。"""
+    """榜单里的一首歌（rankings 表的一行）。"""
 
     platform: str
     chart_key: str
@@ -57,10 +57,10 @@ class SongRecord:
     batch_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        """转成可写 CSV / 可 JSON 序列化的字典（9 个键，顺序固定）。
+        """转成可写库 / 可 JSON 序列化的字典（9 个键，顺序固定）。
 
         调用者: services/storage.py :: append_records, tests
-        边界: score 为 None 时保留 None（CSV 写空单元格，JSON 为 null）。
+        边界: score 为 None 时保留 None（数据库存 NULL，JSON 为 null）。
 
         返回:
             dict: platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id。
@@ -79,13 +79,13 @@ class SongRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SongRecord":
-        """从字典（CSV 行）还原记录对象，并把 rank / score 转回数值。
+        """从字典（数据行）还原记录对象，并把 rank / score 转回数值。
 
         调用者: tests 及需要按字典还原记录的场景
         边界: score 为 ""/None/"None" → None；可空字段缺失用默认值。
 
         参数:
-            data: 键名同 CSV 列的字典，多余键忽略。
+            data: 键名同 rankings 表字段的字典，多余键忽略。
 
         返回:
             SongRecord: 还原后的记录。

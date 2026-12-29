@@ -3,7 +3,7 @@
 分析模块
 
 在最新一批数据上做榜单统计、跨平台同曲对比、单曲名次趋势。
-被 api/routes.py（/api/rankings、/api/compare、/api/trend）调用；只读数据，不写文件。
+被 api/routes.py（/api/rankings、/api/compare、/api/trend）调用；只读数据，不写数据库。
 
 作者：
     @Wujee001
@@ -16,14 +16,11 @@
 """
 
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any, Optional
-
-import pandas as pd
 
 from backend.models import SongRecord
 from backend.services.cleaner import normalize_text
-from backend.services.storage import load_history
+from backend.services.storage import load_all, load_history
 
 
 # ==============================================================================
@@ -65,26 +62,17 @@ def cross_platform_compare(data_file: str, batch_id: Optional[str] = None) -> li
           同曲 key = (lower(title), lower(artist))（已有 normalize_text 清理）。
           platforms = {平台: 该平台各榜中的最小 rank}；best_rank = 各平台最小值。
           返回 [{title, artist, platforms, best_rank}]，按 best_rank 升序（稳定）。
-    副作用: 只读 CSV，不打日志。
+    副作用: 只读数据库，不打日志。
     """
-    file_path = Path(data_file)
-    if not file_path.exists() or file_path.stat().st_size == 0:
-        return []
-
-    try:
-        df = pd.read_csv(file_path, encoding="utf-8", keep_default_na=False)
-    except pd.errors.EmptyDataError:
-        return []
+    df = load_all(data_file, batch_id)
     if df.empty:
         return []
 
-    if batch_id is not None:
-        df = df[df["batch_id"].astype(str) == str(batch_id)]
-    else:
+    if batch_id is None:
         latest = df.groupby(["platform", "chart_key"])["fetched_at"].transform("max")
         df = df[df["fetched_at"] == latest]
-    if df.empty:
-        return []
+        if df.empty:
+            return []
 
     songs: dict[tuple[str, str], dict[str, Any]] = {}
     for row in df.itertuples(index=False):
@@ -133,7 +121,7 @@ def song_trend(
           仍缺失的日期 rank 为 None；artist 非空时本地记录同时按歌手匹配，避免同名歌曲串数据；
           每项 {date, fetched_at, rank, source}，按日期升序；source 取值：
           local（本地快照）/ history（平台历史回填）/ None（缺失）。本地与平台历史都没有数据时返回 []。
-    副作用: 只读 CSV 与内存参数，不打日志。
+    副作用: 只读数据库与内存参数，不打日志。
     """
     df = load_history(data_file, platform, chart_key, title)
     if artist and not df.empty:

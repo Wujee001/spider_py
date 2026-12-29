@@ -22,7 +22,7 @@ spider_py/
 │     ├─ registry.py         # 平台适配器注册表、榜单列表、选择解析
 │     ├─ crawler.py          # 抓取编排
 │     ├─ cleaner.py          # 清洗去重
-│     ├─ storage.py          # CSV 追加与查询
+│     ├─ storage.py          # SQLite 写入与查询
 │     ├─ analysis.py         # 统计、跨平台对比、趋势
 │     └─ chat.py             # AI 榜单问答（OpenAI 兼容大模型）
 ├─ frontend/                 # Vite + Vue3（背景图 assets/bg.png）
@@ -30,7 +30,7 @@ spider_py/
 │  └─ src/ main.js App.vue api/client.js components/*.vue assets/bg.png
 ├─ config/config.example.yaml
 ├─ .env.example              # 大模型密钥模板（真实密钥写本地 .env）
-├─ data/rankings.csv         # 历史数据（不入库）
+├─ data/rankings.db          # SQLite 数据库（不入库）
 ├─ docs/ARCHITECTURE.txt functions.txt
 ├─ logs/mlnlog.py（自带日志模块，项目内沿用） + mln_spider.log（不入库）
 ├─ tests/
@@ -93,12 +93,12 @@ spider_py/
   日志: INFO 丢弃条数
 
 [模块] backend/services/storage.py
-  职责: 追加写 data/rankings.csv，查询最新一批/历史/最后更新时间
+  职责: 初始化并追加写 data/rankings.db 的 rankings 表，查询最新一批/全库最新/历史/全表/最后更新时间
   输入: records / 查询条件
   输出: 写入行数 / DataFrame / str|None
-  依赖: pandas, csv, os, pathlib
-  异常: 表头不一致时 ensure_data_file 抛 ValueError
-  日志: INFO 写入条数
+  依赖: sqlite3, pandas, threading, pathlib
+  异常: 表字段与 DB_COLUMNS 不一致时 ensure_data_file 抛 ValueError
+  日志: INFO 写入条数，表字段异常 ERROR
 
 [模块] backend/services/analysis.py
   职责: 榜单统计、跨平台同曲对比、单曲名次趋势
@@ -147,34 +147,35 @@ spider_py/
   依赖: vue, vite, echarts, axios, marked, dompurify
 
 [数据流]
-点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.csv → 返回 batch_id / fetched_at →
+点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.db → 返回 batch_id / fetched_at →
 前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← 本地历史序列 + QQ/酷狗按需历史回填（网易云仅本地快照，返回 note/source）；GET /api/compare ← analysis 同曲跨平台；
 POST /api/chat ← 当前榜单数据 + 全库各榜最新记录（按问题匹配歌手/歌名，附各榜榜首速览）+ 多轮 messages → chat 调大模型；未配密钥返回 402，无本地兜底
 
-CSV 字段: platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id
+数据表 rankings 字段: id(自增主键), platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id
+索引: idx_rankings_chart_time(platform, chart_key, fetched_at)
 
 [依赖]
-Python: requests, pandas, PyYAML, Flask, pytest(dev)  （版本锁在 requirements.txt）
+Python: requests, pandas, PyYAML, Flask, pytest(dev)，SQLite 用标准库 sqlite3  （版本锁在 requirements.txt）
 前端: vue, vite, @vitejs/plugin-vue, echarts, axios, marked, dompurify  （锁在 frontend/package.json）
 
 [配置] config/config.example.yaml
   server.host 127.0.0.1 | server.port 5000 | server.auto_open true
-  storage.data_file data/rankings.csv
+  storage.data_file data/rankings.db
   log.level INFO | log.file logs/mln_spider.log
   request.timeout 10 | request.retries 3 | request.delay 0.5 | request.user_agent Mozilla/5.0 ...
   llm.api_key 空（走 .env 的 LLM_API_KEY）| llm.base_url https://api.xkiro.com/v1 | llm.model qwen/qwen3.7-flash:free | llm.timeout 30
 
 [不做]
   - 不部署云服务器（只本机 localhost）
-  - 不做数据库（只 CSV）
-  - 不做后台定时抓取（只手动点更新；趋势图 QQ/酷狗仅在请求时按需回填历史，不落 CSV）
+  - 不接独立数据库服务（只本地单文件 SQLite）
+  - 不做后台定时抓取（只手动点更新；趋势图 QQ/酷狗仅在请求时按需回填历史，不落库）
   - 不做登录态、付费曲目、代理池
   - 不用 matplotlib（可视化全走 ECharts）
   - 网易云不做平台历史回填（公开接口无历史榜单）
 
 [验收]
   1) conda spider 环境下 python run.py 能起服务并自动打开 http://127.0.0.1:5000
-  2) 页面能勾选三平台榜单、点更新能抓到数据并写入 data/rankings.csv
+  2) 页面能勾选三平台榜单、点更新能抓到数据并写入 data/rankings.db
   3) 页面顶部显示「数据最新更新时间」
   4) 表格 + Top10 柱状图 + 历史趋势折线 + 跨平台对比 + AI 榜单问答 正常渲染
   5) 背景图正常显示
