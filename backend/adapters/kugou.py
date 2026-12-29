@@ -126,14 +126,14 @@ class KugouAdapter(RankAdapter):
         ]
 
     def _find_history_rank(
-        self,
-        rankid: int,
-        ranktype: int,
-        volid: int,
-        day_str: str,
-        headers: dict[str, str],
-        target_title: str,
-        target_artist: Optional[str] = None,
+        self,                                   # 当前酷狗适配器
+        rankid: int,                            # 酷狗榜单 ID
+        ranktype: int,                          # 榜单类型
+        volid: int,                             # 往期期号
+        day_str: str,                           # 期望日期 YYYY-MM-DD
+        headers: dict[str, str],                # 请求头
+        target_title: str,                      # 目标歌名（小写归一）
+        target_artist: Optional[str] = None,    # 目标歌手，可选
     ) -> Optional[int]:
         """在酷狗指定往期 volid 中按歌名（及可选歌手）查排名，找不到返回 None。"""
         for page in range(1, MAX_HISTORY_PAGES + 1):
