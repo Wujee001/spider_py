@@ -40,12 +40,37 @@ def client(tmp_path):
 # 用例
 # ==============================================================================
 def test_status_returns_json(client) -> None:
-    """/api/status 返回 JSON，含 last_updated 字段。"""
+    """/api/status 返回 JSON，含 last_updated 与 scheduler 状态快照。"""
     resp = client.get("/api/status")
     assert resp.status_code == 200
     data = resp.get_json()
     assert "last_updated" in data
     assert data["last_updated"] is None
+    assert data["scheduler"]["busy"] is False
+    assert "interval" in data["scheduler"]
+
+
+def test_selection_syncs_scheduler(client, monkeypatch) -> None:
+    """/api/selection 过滤非法 key 后同步给后台调度器。"""
+    from backend.api import routes
+
+    captured = {}
+
+    def fake_set_selection(keys, wake=True):
+        captured["keys"] = keys
+        captured["wake"] = wake
+
+    monkeypatch.setattr(routes.crawl_scheduler, "set_selection", fake_set_selection)
+    resp = client.post(
+        "/api/selection",
+        json={"charts": ["qq:hot", "invalid:key", "netease:3779629", "qq:hot"]},
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["charts"] == ["qq:hot", "netease:3779629"]
+    assert data["total"] == 2
+    assert captured["keys"] == ["qq:hot", "netease:3779629"]
+    assert captured["wake"] is True
 
 
 def test_charts_lists_platforms(client) -> None:

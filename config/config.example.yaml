@@ -18,6 +18,10 @@ log:
   level: INFO            # DEBUG / INFO / WARN / ERROR
   file: logs/mln_spider.log
 
+scheduler:
+  enabled: true          # 后台静默更新用户勾选的榜单
+  interval: 15           # 每轮抓取结束后的等待秒数
+
 request:
   timeout: 10            # 单次请求超时（秒）
   retries: 3             # 失败重试次数

@@ -57,6 +57,8 @@ class AppConfig:
     data_file: str = "data/rankings.db"
     log_level: str = "INFO"
     log_file: str = "logs/mln_spider.log"
+    schedule_enabled: bool = True
+    schedule_interval: float = 15.0
     request: RequestConfig = field(default_factory=RequestConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
 
@@ -99,7 +101,7 @@ def default_config() -> dict[str, Any]:
     每次调用返回全新字典（改一份不影响下一份）；其中的路径均为相对项目根。
 
     返回:
-        dict: 结构为 server / storage / log / request / llm 两层嵌套。
+        dict: 结构为 server / storage / log / scheduler / request / llm 两层嵌套。
     """
     return {
         "server": {
@@ -113,6 +115,10 @@ def default_config() -> dict[str, Any]:
         "log": {
             "level": "INFO",
             "file": "logs/mln_spider.log",
+        },
+        "scheduler": {
+            "enabled": True,
+            "interval": 15.0,
         },
         "request": {
             "timeout": 10.0,
@@ -176,7 +182,7 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
 def load_config(path: Optional[str] = None) -> AppConfig:
     """读取 YAML 配置并转换为 AppConfig；文件不存在时用默认值。
 
-    调用者: backend/app.py :: create_app, run.py :: main
+    调用者: backend/app.py :: create_app
     路径规则: path 为空用 config/config.yaml；相对路径按项目根解析，不依赖当前工作目录。
 
     参数:
@@ -214,6 +220,7 @@ def load_config(path: Optional[str] = None) -> AppConfig:
         server = merged["server"]
         storage = merged["storage"]
         log = merged["log"]
+        scheduler = merged.get("scheduler", {})
         req = merged["request"]
         llm = merged.get("llm", {})
         request_cfg = RequestConfig(
@@ -235,6 +242,8 @@ def load_config(path: Optional[str] = None) -> AppConfig:
             data_file=str(storage["data_file"]),
             log_level=str(log["level"]),
             log_file=str(log["file"]),
+            schedule_enabled=bool(scheduler.get("enabled", True)),
+            schedule_interval=float(scheduler.get("interval", 15.0)),
             request=request_cfg,
             llm=llm_cfg,
         )

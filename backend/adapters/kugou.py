@@ -31,10 +31,20 @@ from backend.models import ChartInfo, SongRecord
 from backend.services.cleaner import normalize_text
 
 # ==============================================================================
-# 接口常量（实测 2026-12-28）
+# 接口常量（实测 2026-12-28；主域名偶发连接重置，优先用北京节点并保留备用域名）
 # ==============================================================================
-VOL_URL = "http://mobilecdn.kugou.com/api/v3/rank/vol"
-SONG_URL = "http://mobilecdn.kugou.com/api/v3/rank/song"
+VOL_URL = "http://mobilecdnbj.kugou.com/api/v3/rank/vol"
+SONG_URL = "http://mobilecdnbj.kugou.com/api/v3/rank/song"
+VOL_URLS = [
+    VOL_URL,
+    "http://mobiles.kugou.com/api/v3/rank/vol",
+    "http://mobilecdn.kugou.com/api/v3/rank/vol",
+]
+SONG_URLS = [
+    SONG_URL,
+    "http://mobiles.kugou.com/api/v3/rank/song",
+    "http://mobilecdn.kugou.com/api/v3/rank/song",
+]
 PAGE_SIZE = 100
 MAX_PAGES = 10
 MAX_HISTORY_PAGES = 5
@@ -105,6 +115,31 @@ KUGOU_CHARTS: list[tuple[int, str]] = [
 ]
 
 
+def _fetch_kugou_json(
+    urls: list[str],
+    params: dict,
+    headers: dict[str, str],
+    req: RequestConfig,
+) -> dict:
+    """按 urls 顺序请求酷狗接口，当前域名失败自动切换下一个备用域名。"""
+    last_exc: Optional[AdapterError] = None
+    for index, url in enumerate(urls):
+        try:
+            return fetch_json(
+                url,
+                params=params,
+                headers=headers,
+                retries=req.retries,
+                delay=req.delay,
+                timeout=req.timeout,
+            )
+        except AdapterError as exc:
+            last_exc = exc
+            if index < len(urls) - 1:
+                MLN_LOG_WARN("酷狗接口 %s 请求失败，切换备用域名 %s", url, urls[index + 1])
+    raise last_exc
+
+
 class KugouAdapter(RankAdapter):
     """酷狗音乐适配器。"""
 
@@ -137,8 +172,8 @@ class KugouAdapter(RankAdapter):
     ) -> Optional[int]:
         """在酷狗指定往期 volid 中按歌名（及可选歌手）查排名，找不到返回 None。"""
         for page in range(1, MAX_HISTORY_PAGES + 1):
-            data = fetch_json(
-                SONG_URL,
+            data = _fetch_kugou_json(
+                SONG_URLS,
                 params={
                     "version": 9108,
                     "ranktype": ranktype,
@@ -151,9 +186,7 @@ class KugouAdapter(RankAdapter):
                     "with_res_tag": 0,
                 },
                 headers=headers,
-                retries=self._req.retries,
-                delay=self._req.delay,
-                timeout=self._req.timeout,
+                req=self._req,
             )
             page_data = data.get("data") if isinstance(data, dict) else None
             if (
@@ -240,8 +273,8 @@ class KugouAdapter(RankAdapter):
         ranktype = KUGOU_RANK_TYPES.get(rankid, 1)
         headers = default_headers(self._req.user_agent)
 
-        vol_data = fetch_json(
-            VOL_URL,
+        vol_data = _fetch_kugou_json(
+            VOL_URLS,
             params={
                 "ranktype": ranktype,
                 "plat": 0,
@@ -249,9 +282,7 @@ class KugouAdapter(RankAdapter):
                 "with_res_tag": 0,
             },
             headers=headers,
-            retries=self._req.retries,
-            delay=self._req.delay,
-            timeout=self._req.timeout,
+            req=self._req,
         )
         info_years = (vol_data.get("data") or {}).get("info") if isinstance(vol_data, dict) else None
         if not isinstance(info_years, list):
@@ -329,8 +360,8 @@ class KugouAdapter(RankAdapter):
         pages = 0
         for page in range(1, MAX_PAGES + 1):
             try:
-                data = fetch_json(
-                    SONG_URL,
+                data = _fetch_kugou_json(
+                    SONG_URLS,
                     params={
                         "version": 8000,
                         "rankid": rankid,
@@ -341,9 +372,7 @@ class KugouAdapter(RankAdapter):
                         "with_res_tag": 0,
                     },
                     headers=headers,
-                    retries=self._req.retries,
-                    delay=self._req.delay,
-                    timeout=self._req.timeout,
+                    req=self._req,
                 )
             except AdapterError as exc:
                 MLN_LOG_ERROR(

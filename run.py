@@ -2,7 +2,7 @@
 """
 项目启动入口
 
-python run.py：检查前端 dist → 启动 Flask 服务 → 延迟自动打开浏览器到首页。
+python run.py：检查前端 dist → 创建 Flask 应用 → 启动后台调度线程 → 延迟自动打开浏览器。
 被用户手动执行；只做装配与启动，不写业务逻辑。
 
 作者：
@@ -50,24 +50,27 @@ def open_browser(url: str, delay: float = 1.5) -> None:
 
 
 def main() -> int:
-    """启动流程：读配置 → 建 app → 开浏览器 → 运行服务；返回退出码。
+    """启动流程：读配置 → 建 app → 启动后台调度 → 开浏览器 → 运行服务；返回退出码。
 
     调用者: __main__
     日志: INFO 启动地址与端口；端口占用时给可读提示
     """
     from backend.app import create_app
-    from backend.config import load_config
     from mlnlog import MLN_LOG_ERROR, MLN_LOG_INFO
 
     ensure_frontend_built()
 
     try:
-        config = load_config()
+        app = create_app()
     except ValueError as exc:
         print("配置错误：%s" % exc)
         return 1
 
-    app = create_app()
+    config = app.config["APP_CONFIG"]
+    if config.schedule_enabled:
+        from backend.services.scheduler import crawl_scheduler
+
+        crawl_scheduler.start(config)
     url = "http://%s:%s/" % (config.host, config.port)
 
     MLN_LOG_INFO("服务已启动：%s（Ctrl+C 停止）", url)

@@ -1,7 +1,7 @@
 // ============================================================================
 // 接口请求封装
 //
-// 统一封装 /api 七个接口的 axios 调用，供各组件使用；不含业务逻辑。
+// 统一封装 /api 八个接口的 axios 调用，供各组件使用；不含业务逻辑。
 // 被 App.vue / 组件调用；开发环境经 vite proxy 转发到 Flask。
 //
 // 作者：      @Wujee001
@@ -24,9 +24,9 @@ export async function listCharts() {
   return data
 }
 
-// 抓取：POST /api/crawl → CrawlResult { batch_id, fetched_at, total, per_chart, errors }
-export async function crawl(selectedKeys) {
-  const { data } = await http.post('/crawl', { charts: selectedKeys })
+// 同步勾选：POST /api/selection {charts} → { charts, total }（后台每 15 秒按勾选抓取）
+export async function setSelection(selectedKeys) {
+  const { data } = await http.post('/selection', { charts: selectedKeys })
   return data
 }
 
@@ -48,7 +48,7 @@ export async function getCompare(params) {
   return data
 }
 
-// 最新更新时间：GET /api/status → { last_updated }
+// 最新更新时间：GET /api/status → { last_updated, scheduler }
 export async function getStatus() {
   const { data } = await http.get('/status')
   return data

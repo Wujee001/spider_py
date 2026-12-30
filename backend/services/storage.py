@@ -218,7 +218,7 @@ def load_latest(
 def load_all_latest(path: str) -> pd.DataFrame:
     """读取全库每个 (platform, chart_key) 各自最新一批的数据。
 
-    调用者: api/routes.py :: post_chat（跨榜单检索用）
+    调用者: api/routes.py :: post_chat、services/crawler.py :: _latest_signatures（跨榜单检索/快照比较用）
     说明: 数据库不存在/无数据/异常 → 返回列同 DB_COLUMNS 的空 DataFrame；
           同一榜单取 fetched_at 最大值的行，按 platform / chart_key / rank 稳定排序。
     副作用: 只读数据库，不打日志。

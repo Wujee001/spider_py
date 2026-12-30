@@ -165,6 +165,7 @@ async function loadCharts() {
 async function loadStatus() {
   const data = await api.getStatus()
   lastUpdated.value = data.last_updated
+  return data
 }
 
 async function loadRankings() {
@@ -191,25 +192,26 @@ async function loadRankings() {
   }
 }
 
+// 用户点更新只从后端拉最新数据，不再同步触发抓取（后台每 15 秒静默更新）
 async function handleUpdate() {
   if (!selectedKeys.value.length || crawling.value) return
   crawling.value = true
   crawlNotice.value = ''
   try {
-    const res = await api.crawl([...selectedKeys.value])
-    const failed = Object.entries(res.errors || {})
-    if (failed.length) {
-      crawlNotice.value =
-        `更新完成共 ${res.total} 条；${failed.length} 个榜失败：` +
-        failed.map(([k, v]) => `${k}（${v}）`).join('；')
-    } else {
-      crawlNotice.value = `更新完成：${Object.keys(res.per_chart || {}).length} 个榜、共 ${res.total} 条`
-    }
-    await loadStatus()
+    const status = await loadStatus()
     await loadRankings()
     compareRefresh.value += 1
+    if (status?.scheduler?.busy) {
+      crawlNotice.value = lastUpdated.value
+        ? `后台正在抓取新数据，当前显示 ${lastUpdated.value} 的数据，请稍后再点刷新`
+        : '后台正在抓取，请稍后再点一次'
+    } else {
+      crawlNotice.value = lastUpdated.value
+        ? `已拉取后台最新数据（${lastUpdated.value}）`
+        : '后台正在抓取，请稍后再点一次'
+    }
   } catch (e) {
-    crawlNotice.value = e?.response?.data?.error || e.message || '更新失败'
+    crawlNotice.value = e?.response?.data?.error || e.message || '刷新失败'
   } finally {
     crawling.value = false
   }
@@ -256,6 +258,15 @@ watch(activeKey, () => {
   trendLoading.value = false
   loadRankings()
 })
+
+// 勾选变化时同步给后台调度器，后台按新勾选立即抓取
+watch(
+  selectedKeys,
+  (keys) => {
+    api.setSelection([...keys]).catch(() => {})
+  },
+  { deep: true }
+)
 
 onMounted(async () => {
   try {

@@ -25,7 +25,7 @@
     <div v-if="loading" class="state-tip">加载中…</div>
     <div v-else-if="error" class="state-tip error-tip">{{ error }}</div>
     <div v-else-if="!records || !records.length" class="state-tip">
-      暂无数据，点右上角「更新数据」抓取
+      暂无数据，后台每 15 秒静默抓取，稍后点右上角「更新数据」刷新
     </div>
 
     <template v-else>

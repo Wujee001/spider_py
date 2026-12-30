@@ -132,9 +132,12 @@ def test_chat_reply_retrieves_full_catalog(monkeypatch, sample_records) -> None:
         sample_records,
         [{"role": "user", "content": "华晨宇在哪个榜单有？"}],
         all_records=sample_records + [other, other2],
+        history_loader=lambda record: [{"date": "2026-12-28", "rank": 2}],
     )
     assert result["reply"]
     system_msg = captured["json"]["messages"][0]["content"]
     assert "跨榜检索" in system_msg
     assert "网易云音乐「原创榜」第 2 名：华晨宇《新世界》" in system_msg
     assert "酷狗音乐「TOP500」榜首：周杰伦《稻香》" in system_msg
+    assert "各榜最新快照收录歌曲数" in system_msg
+    assert "命中歌曲近 7 天本地快照名次" in system_msg

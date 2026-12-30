@@ -1,7 +1,7 @@
 <!--
 组件：AI 榜单问答面板
 
-基于当前查看榜单的最新数据与用户多轮对话，由后端调用大模型生成回答。
+基于当前查看榜单最新数据、三平台全库检索与命中歌曲近 7 天本地快照，由后端调用大模型生成回答。
 被 App.vue 使用；调用 POST /api/chat，更新或切换榜单时保留对话记录。
 
 作者：      @Wujee001
@@ -86,7 +86,7 @@ const ready = computed(() => Boolean(props.platform && props.chartKey))
 let welcomed = false
 
 function welcomeText() {
-  return '已接入三平台榜单数据，支持当前榜单问答与跨榜单检索。可以问我：榜首是谁、某首歌排第几、某位歌手在哪些榜单上榜、各平台榜首是谁等。'
+  return '已接入三平台榜单数据，支持当前榜单问答、跨榜单检索、各榜歌曲数与近 7 天排名变化查询。可以问我：榜首是谁、某首歌排第几、这几天排名有变化吗、每个榜各有几首歌等。'
 }
 
 function ensureWelcome() {

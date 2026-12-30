@@ -2,7 +2,7 @@
 组件：更新栏
 
 包含「更新数据」按钮与「数据最新更新时间」显示。
-被 App.vue 使用；点按钮 emit update，由父组件调 POST /api/crawl。
+被 App.vue 使用；点按钮 emit update，由父组件从后端读取后台静默抓取的最新数据。
 
 作者：      @Wujee001
 创建日期：  2026-12-28
@@ -19,7 +19,7 @@
       :title="selectedCount === 0 ? '请先勾选榜单' : ''"
       @click="emit('update')"
     >
-      {{ loading ? '抓取中…' : '更新数据' }}
+      {{ loading ? '刷新中…' : '更新数据' }}
     </button>
     <span class="updated-text">
       数据最新更新时间：{{ lastUpdated || '暂无数据' }}

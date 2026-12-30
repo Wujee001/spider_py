@@ -2,7 +2,7 @@
 """
 REST 接口模块
 
-提供 /api/charts、/api/crawl、/api/rankings、/api/trend、/api/compare、/api/status、/api/chat 七个接口。
+提供 /api/charts、/api/crawl、/api/selection、/api/rankings、/api/trend、/api/compare、/api/status、/api/chat 八个接口。
 被 app.py 注册为蓝图；统一返回 JSON，错误形如 {"error": "说明"}。
 
 作者：
@@ -24,6 +24,7 @@ from backend.adapters.base import AdapterError
 from backend.config import load_config
 from backend.models import SongRecord
 from backend.services import analysis, chat, crawler, registry, storage
+from backend.services.scheduler import crawl_scheduler
 
 # ==============================================================================
 # 蓝图定义
@@ -92,7 +93,7 @@ def get_charts() -> Response:
 def post_crawl() -> Response:
     """POST /api/crawl：按请求体 {"charts": ["qq:hot", ...]} 抓取并返回 CrawlResult。
 
-    调用者: 前端 client.js :: crawl
+    调用者: API 调试/手动调用（前端当前不再调用，页面通过后台调度静默更新）
     说明: 同步执行，可能耗时较长（前端显示加载状态）。
           请求体非法 → 400；没有有效榜单 → 400；否则 200 + CrawlResult.to_dict()。
     """
@@ -111,6 +112,26 @@ def post_crawl() -> Response:
     if result.total == 0 and not result.errors:
         return jsonify({"error": "未选择有效的榜单"}), 400
     return jsonify(result.to_dict())
+
+
+@bp.post("/selection")
+def post_selection() -> Response:
+    """POST /api/selection：同步前端当前勾选的榜单给后台调度器。
+
+    调用者: 前端 client.js :: setSelection
+    请求体: {"charts": ["qq:hot", ...]}；非法 key 忽略，空数组表示暂停后台抓取。
+    返回: {"charts": [合法 key 列表], "total": N}；请求体非法 → 400。
+    """
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("charts"), list):
+        return (
+            jsonify({"error": "请求体需为 JSON 对象，形如 {\"charts\": [\"qq:hot\"]}"}),
+            400,
+        )
+    pairs = registry.resolve_charts(body["charts"])
+    keys = ["%s:%s" % (platform, chart_key) for platform, chart_key in pairs]
+    crawl_scheduler.set_selection(keys)
+    return jsonify({"charts": keys, "total": len(keys)})
 
 
 @bp.get("/rankings")
@@ -283,12 +304,18 @@ def get_compare() -> Response:
 
 @bp.get("/status")
 def get_status() -> Response:
-    """GET /api/status：返回 {"last_updated": "YYYY-MM-DD HH:MM:SS" | null}。
+    """GET /api/status：返回最新数据时间与后台静默更新状态。
 
     调用者: 前端 client.js :: getStatus（页面顶部显示最新更新时间）
+    返回: {"last_updated": "YYYY-MM-DD HH:MM:SS" | null, "scheduler": {...}}
     """
     config = current_app.config.get("APP_CONFIG") or load_config()
-    return jsonify({"last_updated": storage.get_last_updated(config.data_file)})
+    return jsonify(
+        {
+            "last_updated": storage.get_last_updated(config.data_file),
+            "scheduler": crawl_scheduler.snapshot(),
+        }
+    )
 
 
 @bp.post("/chat")
@@ -298,7 +325,8 @@ def post_chat() -> Response:
     调用者: 前端 client.js :: chat（ChatPanel 组件）
     请求体: {"platform": "qq", "chart_key": "hot",
              "messages": [{"role": "user", "content": "第一名是谁？"}]}
-    说明: 调用大模型，保留最后 20 条合法消息，单条最多 2000 字。
+    说明: 调用大模型，保留最后 20 条合法消息，单条最多 2000 字；
+          上下文包含当前榜单、三平台各榜最新记录、各榜收录数量与命中歌曲近 7 天本地快照。
     返回: {reply, model, platform, chart_key, chart_name, total}；
           请求体非法 → 400；未配置密钥 → 402；上游鉴权/额度/限流或失败 → 对应错误码。
     """
@@ -335,6 +363,17 @@ def post_chat() -> Response:
     all_df = storage.load_all_latest(config.data_file)
     all_records, _, _ = _records_from_df(all_df, "", "")
 
+    def history_loader(record: SongRecord) -> list[dict]:
+        """取某首歌近 7 天本地按日名次，供大模型回答“这几天排名变化”。"""
+        return analysis.song_trend(
+            config.data_file,
+            record.platform,
+            str(record.chart_key),
+            record.title,
+            days=7,
+            artist=record.artist or None,
+        )
+
     try:
         data = chat.chat_reply(
             config.llm,
@@ -345,6 +384,7 @@ def post_chat() -> Response:
             records,
             messages,
             all_records=all_records,
+            history_loader=history_loader,
         )
     except chat.LLMKeyMissingError as exc:
         return jsonify({"error": str(exc)}), 402

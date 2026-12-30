@@ -2,7 +2,7 @@
 
 [目录]
 spider_py/
-├─ run.py                    # 启动入口：起 Flask + 自动打开浏览器
+├─ run.py                    # 启动入口：起 Flask + 启动后台调度 + 自动打开浏览器
 ├─ backend/
 │  ├─ __init__.py
 │  ├─ app.py                 # create_app()：装配 Flask、日志、静态托管
@@ -20,7 +20,8 @@ spider_py/
 │  └─ services/
 │     ├─ __init__.py
 │     ├─ registry.py         # 平台适配器注册表、榜单列表、选择解析
-│     ├─ crawler.py          # 抓取编排
+│     ├─ crawler.py          # 并发抓取编排、同日未变化跳过写库、跨日补写快照
+│     ├─ scheduler.py        # 后台静默更新调度（默认 15 秒一轮）
 │     ├─ cleaner.py          # 清洗去重
 │     ├─ storage.py          # SQLite 写入与查询
 │     ├─ analysis.py         # 统计、跨平台对比、趋势
@@ -39,7 +40,7 @@ spider_py/
 [模块] backend/config.py
   职责: 读取 config/config.yaml 与 .env/环境变量，缺失时回退内置默认值
   输入: 配置文件路径
-  输出: AppConfig（含 RequestConfig / LLMConfig）
+  输出: AppConfig（含 scheduler 调度配置 / RequestConfig / LLMConfig）
   依赖: pyyaml, dataclasses, os
   异常: 配置文件格式非法时抛 ValueError（需明确信息）
   日志: 无（纯配置）
@@ -67,6 +68,7 @@ spider_py/
   依赖: base.py, models.py, services/cleaner.py
   异常: 由 base 抛 AdapterError
   日志: 开始/结束/条数 INFO
+  备注: 酷狗优先用 mobilecdnbj.kugou.com，失败依次切换 mobiles / mobilecdn 备用域名
 
 [模块] backend/services/registry.py
   职责: 平台 → 适配器实例；汇总全部榜单；解析前端勾选
@@ -77,12 +79,21 @@ spider_py/
   日志: WARN 非法 key
 
 [模块] backend/services/crawler.py
-  职责: 按选择逐榜抓取，汇总成 CrawlResult；单榜失败不影响其他榜
-  输入: 勾选列表
+  职责: 多线程并发抓取勾选榜单（按平台限并发：QQ/网易云各 8、酷狗 4，总线程 16），
+        清洗后与库中最新快照比较，同一天内数据未变化则跳过写库、跨日补写当天快照；单榜失败不影响其他榜
+  输入: 勾选列表、AppConfig
   输出: CrawlResult
-  依赖: registry, cleaner, storage
+  依赖: registry, cleaner, storage, concurrent.futures
   异常: 捕获每榜异常写入 errors 字段
-  日志: INFO 开始/结束，ERROR 单榜失败（带 traceback）
+  日志: INFO 开始/结束、未变化跳过数量，EXCEPTION 单榜失败（带 traceback）
+
+[模块] backend/services/scheduler.py
+  职责: 后台守护线程每轮抓完再等 15 秒，按用户当前勾选榜单静默抓取；勾选变化时立即唤醒抓一轮
+  输入: AppConfig、勾选榜单 key 列表（POST /api/selection 同步）
+  输出: 状态快照（running / busy / interval / selected_count / last_checked / last_duration / last_error / last_result）
+  依赖: crawler, threading
+  异常: 捕获一轮异常记录到 last_error，不中断线程
+  日志: INFO 启动/后台更新完成，EXCEPTION 后台更新异常
 
 [模块] backend/services/cleaner.py
   职责: 去空、去重、按 rank 排序、统一字段
@@ -109,15 +120,16 @@ spider_py/
   日志: 无
 
 [模块] backend/services/chat.py
-  职责: 基于当前榜单数据 + 三平台全库检索结果的多轮问答；调用 OpenAI 兼容大模型，不做本地兜底
-  输入: LLMConfig、platform、chart_key、chart_name、fetched_at、records、对话 messages、全库最新记录 all_records
+  职责: 基于当前榜单数据 + 三平台全库检索结果 + 近 7 天本地快照名次的多轮问答；调用 OpenAI 兼容大模型，不做本地兜底
+  输入: LLMConfig、platform、chart_key、chart_name、fetched_at、records、对话 messages、全库最新记录 all_records、近 7 天名次加载函数 history_loader
   输出: dict（reply、model、platform、chart_key、chart_name、total，不含密钥）
   依赖: requests, mlnlog, config, models
   异常: LLMKeyMissingError（未配密钥→402）、LLMCallError（上游/网络错误→对应状态码）
+  说明: 上下文含当前榜单、全库命中记录、各榜收录歌曲数、各榜榜首速览与命中歌曲近 7 天本地快照名次
   日志: 成功 INFO
 
 [模块] backend/api/routes.py
-  职责: HTTP 接口蓝图（charts / crawl / rankings / trend / compare / status / chat）
+  职责: HTTP 接口蓝图（charts / crawl / selection / rankings / trend / compare / status / chat）
   输入: 请求参数
   输出: JSON 响应
   依赖: Flask, services
@@ -133,10 +145,10 @@ spider_py/
   日志: 初始化 MlnLog
 
 [模块] run.py
-  职责: 入口：检查 dist → 启动 Flask → 延迟自动打开浏览器
+  职责: 入口：检查 dist → 创建 Flask → 启动后台调度线程 → 延迟自动打开浏览器
   输入: 无（读取配置与环境变量）
   输出: 进程退出码
-  依赖: backend.app, webbrowser, threading
+  依赖: backend.app, scheduler, webbrowser, threading
   异常: 端口占用要给出可读提示
   日志: INFO 启动地址
 
@@ -147,9 +159,11 @@ spider_py/
   依赖: vue, vite, echarts, axios, marked, dompurify
 
 [数据流]
-点击更新 → POST /api/crawl → registry 解析选择 → 各 adapters 抓取 → cleaner 清洗 → storage 追加写 data/rankings.db → 返回 batch_id / fetched_at →
-前端刷新 GET /api/rankings ← storage 取最新 batch 的行；GET /api/status ← storage 最新 fetched_at；GET /api/trend ← 本地历史序列 + QQ/酷狗按需历史回填（网易云仅本地快照，返回 note/source）；GET /api/compare ← analysis 同曲跨平台；
-POST /api/chat ← 当前榜单数据 + 全库各榜最新记录（按问题匹配歌手/歌名，附各榜榜首速览）+ 多轮 messages → chat 调大模型；未配密钥返回 402，无本地兜底
+前端勾选变化 → POST /api/selection → scheduler 更新勾选并唤醒 → crawler 并发抓取（分平台限流）→ cleaner 清洗 → 与库中最新快照比较，同一天内未变化跳过写库、跨日补写当天快照 → 写入 data/rankings.db；
+前端点「更新数据」→ GET /api/status（返回最新数据时间 + 调度状态含 busy）+ GET /api/rankings（取该榜最新一批）→ 刷新页面数据与对比图（不自动刷新干扰查看）；
+GET /api/trend ← 本地历史序列 + QQ/酷狗按需历史回填（网易云仅本地快照，返回 note/source）；GET /api/compare ← analysis 同曲跨平台；
+POST /api/chat ← 当前榜单最新数据 + 全库各榜最新记录（按问题匹配歌手/歌名，附各榜收录数、各榜榜首速览）+ 命中歌曲近 7 天本地快照名次 + 多轮 messages → chat 调大模型；未配密钥返回 402，无本地兜底；
+POST /api/crawl 保留为手动立即抓取接口（同步执行 并发抓取 + 同日未变化跳过写库/跨日补写）。
 
 数据表 rankings 字段: id(自增主键), platform, chart_key, chart_name, rank, title, artist, score, fetched_at, batch_id
 索引: idx_rankings_chart_time(platform, chart_key, fetched_at)
@@ -162,20 +176,20 @@ Python: requests, pandas, PyYAML, Flask, pytest(dev)，SQLite 用标准库 sqlit
   server.host 127.0.0.1 | server.port 5000 | server.auto_open true
   storage.data_file data/rankings.db
   log.level INFO | log.file logs/mln_spider.log
+  scheduler.enabled true | scheduler.interval 15
   request.timeout 10 | request.retries 3 | request.delay 0.5 | request.user_agent Mozilla/5.0 ...
   llm.api_key 空（走 .env 的 LLM_API_KEY）| llm.base_url https://api.xkiro.com/v1 | llm.model qwen/qwen3.7-flash:free | llm.timeout 30
 
 [不做]
   - 不部署云服务器（只本机 localhost）
   - 不接独立数据库服务（只本地单文件 SQLite）
-  - 不做后台定时抓取（只手动点更新；趋势图 QQ/酷狗仅在请求时按需回填历史，不落库）
-  - 不做登录态、付费曲目、代理池
+  - 不做登录态、付费曲目、代理池（后台静默更新仅本机 run.py 进程存活期间运行）
   - 不用 matplotlib（可视化全走 ECharts）
   - 网易云不做平台历史回填（公开接口无历史榜单）
 
 [验收]
   1) conda spider 环境下 python run.py 能起服务并自动打开 http://127.0.0.1:5000
-  2) 页面能勾选三平台榜单、点更新能抓到数据并写入 data/rankings.db
+  2) 页面能勾选三平台榜单，后台每 15 秒静默更新勾选榜单并写入 data/rankings.db，点「更新数据」能拉到最新数据
   3) 页面顶部显示「数据最新更新时间」
   4) 表格 + Top10 柱状图 + 历史趋势折线 + 跨平台对比 + AI 榜单问答 正常渲染
   5) 背景图正常显示

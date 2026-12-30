@@ -2,7 +2,8 @@
 """
 AI 榜单问答模块
 
-把当前榜单最新数据作为上下文，连同用户多轮对话一起发送给 OpenAI 兼容大模型接口。
+把当前榜单最新数据、三平台全库检索结果与命中歌曲近 7 天本地快照作为上下文，
+连同用户多轮对话一起发送给 OpenAI 兼容大模型接口。
 不做本地兜底：未配置密钥返回 402，调用失败返回对应错误，由接口层转成 JSON 错误。
 
 作者：
@@ -15,7 +16,7 @@ AI 榜单问答模块
 
 """
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import requests
 from mlnlog import MLN_LOG_INFO
@@ -51,41 +52,53 @@ def _last_user_message(messages: list[dict[str, str]]) -> str:
     return ""
 
 
+def _match_records(
+    text: str,
+    all_records: list[SongRecord],
+    limit: int,
+) -> list[SongRecord]:
+    """按问题文本匹配全库记录中的歌名或歌手（忽略大小写），最多返回 limit 条。"""
+    q = (text or "").strip().lower()
+    if not q:
+        return []
+    matched: list[SongRecord] = []
+    seen: set[tuple[str, str, str, int]] = set()
+    for record in all_records:
+        title = (record.title or "").strip().lower()
+        artist = (record.artist or "").strip().lower()
+        hit = (len(title) >= 2 and title in q) or (
+            len(artist) >= 2 and artist != "未知歌手" and artist in q
+        )
+        if not hit:
+            continue
+        key = (record.platform, record.chart_name, record.title, record.rank)
+        if key in seen:
+            continue
+        seen.add(key)
+        matched.append(record)
+        if len(matched) >= limit:
+            break
+    return matched
+
+
 def _retrieval_context(
     question: str,
     all_records: list[SongRecord],
+    history_loader: Optional[Callable[[SongRecord], list[dict[str, Any]]]] = None,
     limit: int = 60,
 ) -> str:
-    """跨榜单检索上下文：命中问题中歌手/歌名的记录 + 各榜最新榜首速览。
+    """跨榜单检索上下文：命中问题中歌手/歌名的记录 + 近 7 天快照名次 + 各榜收录歌曲数 + 榜首速览。
 
     调用者: chat_reply
-    说明: 用问题文本直接匹配全库最新记录的歌名或歌手（忽略大小写）；
+    说明: 用问题文本匹配全库最新记录的歌名或歌手（忽略大小写）；
+          对命中歌曲调用 history_loader 取本地近 7 天按日名次，供模型回答排名变化；
           没有命中时明确写入“未找到”，避免模型臆测；榜单过多时速览最多取 80 个榜。
     """
     if not all_records:
         return ""
 
-    q = (question or "").strip().lower()
     parts: list[str] = []
-
-    matched: list[SongRecord] = []
-    seen: set[tuple[str, str, str, int]] = set()
-    if q:
-        for record in all_records:
-            title = (record.title or "").strip().lower()
-            artist = (record.artist or "").strip().lower()
-            hit = (len(title) >= 2 and title in q) or (
-                len(artist) >= 2 and artist != "未知歌手" and artist in q
-            )
-            if not hit:
-                continue
-            key = (record.platform, record.chart_name, record.title, record.rank)
-            if key in seen:
-                continue
-            seen.add(key)
-            matched.append(record)
-            if len(matched) >= limit:
-                break
+    matched = _match_records(question, all_records, limit)
 
     if matched:
         lines = [
@@ -101,15 +114,71 @@ def _retrieval_context(
         parts.append("问题中提到的歌手/歌名在全库最新榜单中的命中记录（最多 {} 条）：\n{}".format(
             limit, "\n".join(lines)
         ))
-    elif q:
+
+        if history_loader is not None:
+            trend_lines: list[str] = []
+            seen_trend: set[tuple[str, str, str, str]] = set()
+            for record in matched[:20]:
+                key = (
+                    record.platform,
+                    str(record.chart_key),
+                    record.title,
+                    record.artist,
+                )
+                if key in seen_trend:
+                    continue
+                seen_trend.add(key)
+                try:
+                    points = history_loader(record) or []
+                except Exception:
+                    continue
+                ranks = [p for p in points if p.get("rank") is not None]
+                if not ranks:
+                    continue
+                desc = "；".join(
+                    "{} 第{}名".format(str(p.get("date") or "")[5:], p.get("rank"))
+                    for p in ranks
+                )
+                trend_lines.append(
+                    "{}「{}」{}《{}》近期本地快照：{}".format(
+                        PLATFORM_LABELS.get(record.platform, record.platform),
+                        record.chart_name or record.chart_key,
+                        record.artist,
+                        record.title,
+                        desc,
+                    )
+                )
+            if trend_lines:
+                parts.append("命中歌曲近 7 天本地快照名次（按日期）：\n" + "\n".join(trend_lines))
+    elif question and question.strip():
         parts.append("全库检索：未在已抓取的三平台榜单中找到问题提到的歌手或歌名。")
 
     latest_top: dict[tuple[str, str], SongRecord] = {}
+    chart_counts: dict[tuple[str, str], list] = {}
     for record in all_records:
         key = (record.platform, str(record.chart_key))
         old = latest_top.get(key)
         if old is None or record.rank < old.rank:
             latest_top[key] = record
+        entry = chart_counts.get(key)
+        if entry is None:
+            chart_counts[key] = [record.chart_name or record.chart_key, 1]
+        else:
+            entry[1] += 1
+    if chart_counts:
+        grouped: dict[str, list[str]] = {}
+        for (platform, _chart_key), (chart_name, count) in sorted(chart_counts.items()):
+            label = PLATFORM_LABELS.get(platform, platform)
+            grouped.setdefault(label, []).append("「{}」{} 首".format(chart_name, count))
+        lines = [
+            "{}：{}".format(label, "、".join(items))
+            for label, items in grouped.items()
+        ]
+        parts.append(
+            "各榜最新快照收录歌曲数（共 {} 个榜）：\n{}".format(
+                len(chart_counts), "\n".join(lines)
+            )
+        )
     if latest_top:
         tops = sorted(
             latest_top.values(),
@@ -173,12 +242,14 @@ def chat_reply(
     records: list[SongRecord],
     messages: list[dict[str, str]],
     all_records: Optional[list[SongRecord]] = None,
+    history_loader: Optional[Callable[[SongRecord], list[dict[str, Any]]]] = None,
 ) -> dict[str, Any]:
     """根据当前榜单数据 + 全库检索结果回答用户问题，支持多轮对话。
 
     调用者: api/routes.py :: post_chat
     输入: LLMConfig、榜单元信息、当前榜单记录、对话历史 [{role, content}]、
-          全库各榜最新记录 all_records（用于跨榜单检索，可省略）
+          全库各榜最新记录 all_records（用于跨榜单检索，可省略）、
+          history_loader（按记录取本地近 7 天按日名次，可省略）
     返回: {reply, model, platform, chart_key, chart_name, total}；不含密钥
     异常: LLMKeyMissingError（未配置密钥）或 LLMCallError（请求/HTTP/解析失败）
     日志: 成功 INFO（不打印密钥）
@@ -194,11 +265,14 @@ def chat_reply(
 
     question = _last_user_message(messages)
     context = _chart_context(platform, chart_name, fetched_at, records)
-    retrieval = _retrieval_context(question, all_records or [])
+    retrieval = _retrieval_context(question, all_records or [], history_loader=history_loader)
     system_content = (
         "你是音乐榜单助手。只能依据下面给出的榜单数据回答用户问题；"
         "问某位歌手或某首歌在哪些榜单上榜、哪个平台排名更高、各平台榜首是谁时，"
-        "优先使用【跨榜检索】里的命中记录与榜首速览；如果数据中没有相关信息，"
+        "优先使用【跨榜检索】里的命中记录与榜首速览；"
+        "用户问每个榜有几首歌、各榜收录数量时，使用【各榜最新快照收录歌曲数】如实回答；"
+        "问这几天排名变化时，使用【近 7 天本地快照名次】逐日对比，"
+        "只有一天或没有历史快照时如实说明暂无足够历史数据；如果数据中没有相关信息，"
         "请明确说明当前抓取的榜单数据中没有，不要编造。回答简洁自然，控制在 200 字以内。\n\n"
         "【当前查看榜单】\n" + context
     )

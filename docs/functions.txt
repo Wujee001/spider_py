@@ -1,9 +1,9 @@
-# 函数清单（71 项：69 项已实现 + 2 项基类抽象方法）
+# 函数清单（85 项：83 项已实现 + 2 项基类抽象方法）
 # 字段: 文件 | 函数 | 用处 | 调用者 | 被调用 | 入参 | 返回 | 状态
-# 更新: 2026-12-29 作者: @Wujee001
+# 更新: 2026-12-30 作者: @Wujee001
 
 # ---------- 根目录 ----------
-run.py | main() | 启动流程：读配置→建 app→开浏览器→运行服务 | __main__ | ensure_frontend_built, open_browser, backend.app.create_app | 无 | int 退出码 | 已实现
+run.py | main() | 启动流程：读配置→建 app→启动后台调度→开浏览器→运行服务 | __main__ | ensure_frontend_built, open_browser, backend.app.create_app, crawl_scheduler.start | 无 | int 退出码 | 已实现
 run.py | ensure_frontend_built() | 检查 frontend/dist/index.html 是否存在 | main | 无 | 无 | bool | 已实现
 run.py | open_browser(url, delay=1.5) | 延迟用默认浏览器打开页面 | main | threading.Timer, webbrowser.open | url:str, delay:float | None | 已实现
 
@@ -11,7 +11,7 @@ run.py | open_browser(url, delay=1.5) | 延迟用默认浏览器打开页面 | m
 backend/config.py | _load_dotenv(path) | 读取项目根 .env 写入环境变量（已有优先） | load_config | os | Path | None | 已实现
 backend/config.py | default_config() | 返回内置默认配置字典 | load_config | 无 | 无 | dict | 已实现
 backend/config.py | _merge(base, override) | 递归合并配置 | load_config | 无 | dict, dict | dict | 已实现
-backend/config.py | load_config(path=None) | 读 YAML 与环境变量 → AppConfig，缺文件用默认 | app.create_app, run.main | default_config, _merge, _load_dotenv | path:str\|None | AppConfig | 已实现
+backend/config.py | load_config(path=None) | 读 YAML 与环境变量 → AppConfig，缺文件用默认 | app.create_app | default_config, _merge, _load_dotenv | path:str\|None | AppConfig | 已实现
 backend/models.py | ChartInfo.key() | 返回 "platform:chart_key" 唯一标识 | registry, routes | 无 | self | str | 已实现
 backend/models.py | SongRecord.to_dict() | 记录转字典（SQL/JSON） | storage, routes | 无 | self | dict | 已实现
 backend/models.py | SongRecord.from_dict(data) | 字典还原记录 | tests | 无 | dict | SongRecord | 已实现
@@ -28,22 +28,32 @@ backend/adapters/qq.py | QQAdapter._find_history_rank(top_id, date_param, header
 backend/adapters/qq.py | QQAdapter.fetch_song_history(chart_key, title, days=7, skip_dates=None, artist=None) | 按需抓 QQ 日榜/周榜历史名次（近 30 天，支持歌手匹配） | routes.get_trend | _fetch_history_page, _find_history_rank | 5 参 | dict[str,int] | 已实现
 backend/adapters/netease.py | NeteaseAdapter.list_charts() | 网易云可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 已实现
 backend/adapters/netease.py | NeteaseAdapter.fetch_chart(chart_key) | 抓网易云指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 已实现
+backend/adapters/kugou.py | _fetch_kugou_json(urls, params, headers, req) | 按顺序请求酷狗接口，失败自动切换备用域名 | KugouAdapter.* | base.fetch_json | urls:list, params:dict, headers:dict, req:RequestConfig | dict | 已实现
 backend/adapters/kugou.py | KugouAdapter.list_charts() | 酷狗可抓榜单清单 | registry | 无 | self | list[ChartInfo] | 已实现
-backend/adapters/kugou.py | KugouAdapter.fetch_chart(chart_key) | 抓酷狗指定榜单 | crawler.crawl_one | base.fetch_json | str | list[SongRecord] | 已实现
-backend/adapters/kugou.py | KugouAdapter._find_history_rank(rankid, ranktype, volid, day_str, headers, target_title, target_artist=None) | 在酷狗往期 volid 中按歌名+歌手查名次 | fetch_song_history | base.fetch_json, cleaner.normalize_text | 7 参 | int\|None | 已实现
-backend/adapters/kugou.py | KugouAdapter.fetch_song_history(chart_key, title, days=7, skip_dates=None, artist=None) | 按需查酷狗 /rank/vol 往期并回填近 30 天名次（支持歌手匹配） | routes.get_trend | base.fetch_json, _find_history_rank | 5 参 | dict[str,int] | 已实现
+backend/adapters/kugou.py | KugouAdapter.fetch_chart(chart_key) | 抓酷狗指定榜单 | crawler.crawl_one | _fetch_kugou_json | str | list[SongRecord] | 已实现
+backend/adapters/kugou.py | KugouAdapter._find_history_rank(rankid, ranktype, volid, day_str, headers, target_title, target_artist=None) | 在酷狗往期 volid 中按歌名+歌手查名次 | fetch_song_history | _fetch_kugou_json, cleaner.normalize_text | 7 参 | int\|None | 已实现
+backend/adapters/kugou.py | KugouAdapter.fetch_song_history(chart_key, title, days=7, skip_dates=None, artist=None) | 按需查酷狗 /rank/vol 往期并回填近 30 天名次（支持歌手匹配） | routes.get_trend | _fetch_kugou_json, _find_history_rank | 5 参 | dict[str,int] | 已实现
 backend/services/registry.py | get_adapters() | 返回 {platform: adapter} | list_all_charts, resolve_charts, crawler | QQAdapter, NeteaseAdapter, KugouAdapter | 无 | dict | 已实现
 backend/services/registry.py | list_all_charts() | 汇总三家全部榜单 | routes.get_charts | get_adapters, adapter.list_charts | 无 | list[ChartInfo] | 已实现
-backend/services/registry.py | resolve_charts(selected) | 解析勾选 key → (platform, chart_key) 列表 | routes.post_crawl, crawler.crawl_charts | get_adapters, mlnlog | list[str]\|None | list[tuple[str,str]] | 已实现
+backend/services/registry.py | resolve_charts(selected) | 解析勾选 key → (platform, chart_key) 列表 | routes.post_crawl, routes.post_selection, crawler.crawl_charts | get_adapters, mlnlog | list[str]\|None | list[tuple[str,str]] | 已实现
 backend/services/crawler.py | new_batch_id() | 生成批次号 | crawl_charts | 无 | 无 | str | 已实现
 backend/services/crawler.py | crawl_one(platform, chart_key, batch_id, fetched_at) | 抓单榜并补字段 | crawl_charts | registry, adapter.fetch_chart | 4 参 | list[SongRecord] | 已实现
-backend/services/crawler.py | crawl_charts(selected, config) | 抓勾选全部榜、清洗、写 SQLite、汇总 | routes.post_crawl | registry.resolve_charts, crawl_one, cleaner.clean, storage.append_records | list[str], AppConfig | CrawlResult | 已实现
+backend/services/crawler.py | crawl_charts(selected, config) | 并发抓取勾选榜单（分平台限流），清洗后同日未变化跳过写库、跨日补写当天快照，汇总 | routes.post_crawl, scheduler._loop | registry.resolve_charts, crawl_one, cleaner.clean, _latest_signatures, _cleaned_signatures, storage.append_records | list[str], AppConfig | CrawlResult | 已实现
+backend/services/crawler.py | _latest_signatures(path) | 读取全库各榜最新快照签名与抓取日期，用于判断是否变化及是否跨日补写 | crawl_charts | storage.load_all_latest | str | dict[str,tuple[list[tuple],str]] | 已实现
+backend/services/crawler.py | _cleaned_signatures(records) | 清洗后记录转签名列表 | crawl_charts | 无 | list[SongRecord] | list[tuple] | 已实现
+backend/services/scheduler.py | CrawlScheduler.start(config) | 启动后台守护线程（每轮抓完再等 interval 秒） | run.main | threading | AppConfig | None | 已实现
+backend/services/scheduler.py | CrawlScheduler.stop() | 停止后台线程 | 测试/退出 | threading | 无 | None | 已实现
+backend/services/scheduler.py | CrawlScheduler.set_selection(keys, wake=True) | 更新勾选榜单，有变化时唤醒线程立即抓取 | routes.post_selection | 无 | list[str], bool | None | 已实现
+backend/services/scheduler.py | CrawlScheduler.get_selection() | 返回当前勾选列表副本 | _loop, snapshot | 无 | 无 | list[str] | 已实现
+backend/services/scheduler.py | CrawlScheduler.is_running() | 后台线程是否运行中 | snapshot | 无 | 无 | bool | 已实现
+backend/services/scheduler.py | CrawlScheduler.snapshot() | 返回后台更新状态快照（含 busy） | routes.get_status | 无 | 无 | dict | 已实现
+backend/services/scheduler.py | CrawlScheduler._loop() | 循环抓取（crawler.crawl_charts）→等待间隔/勾选唤醒 | start | crawler.crawl_charts, datetime | 无 | None | 已实现
 backend/services/cleaner.py | normalize_text(text) | 清理空白字符 | clean | 无 | str | str | 已实现
 backend/services/cleaner.py | clean(records) | 去空、去重、按 rank 重排 | crawler.crawl_charts | normalize_text, mlnlog | list[SongRecord] | list[SongRecord] | 已实现
 backend/services/storage.py | ensure_data_file(path) | 确保数据库与 rankings 表存在且字段正确 | append_records, create_app | sqlite3 | str | None | 已实现
 backend/services/storage.py | append_records(records, path) | 追加写 SQLite rankings 表 | crawler.crawl_charts | ensure_data_file, sqlite3 | list[SongRecord], str | int | 已实现
 backend/services/storage.py | load_latest(path, platform=None, chart_key=None) | 取最新一批数据 | routes.get_rankings, routes.post_chat | sqlite3, pandas | str, str?, str? | DataFrame | 已实现
-backend/services/storage.py | load_all_latest(path) | 全库每个榜单各自最新一批数据 | routes.post_chat | sqlite3, pandas | str | DataFrame | 已实现
+backend/services/storage.py | load_all_latest(path) | 全库每个榜单各自最新一批数据 | routes.post_chat, crawler._latest_signatures | sqlite3, pandas | str | DataFrame | 已实现
 backend/services/storage.py | load_history(path, platform, chart_key, title=None) | 取历史快照 | analysis.song_trend | sqlite3, pandas | str, str, str, str? | DataFrame | 已实现
 backend/services/storage.py | load_all(path, batch_id=None) | 读全表数据（可按批次过滤） | analysis.cross_platform_compare | sqlite3, pandas | str, str? | DataFrame | 已实现
 backend/services/storage.py | get_last_updated(path) | 全表最新 fetched_at | routes.get_status | sqlite3, pandas | str | str\|None | 已实现
@@ -55,24 +65,28 @@ backend/services/analysis.py | summarize_chart(records) | 单榜统计摘要 | r
 backend/services/analysis.py | cross_platform_compare(data_file, batch_id=None) | 跨平台同曲对比 | routes.get_compare | storage.load_all, cleaner.normalize_text | str, str? | list[dict] | 已实现
 backend/services/analysis.py | song_trend(data_file, platform, chart_key, title, days=7, remote_ranks=None, artist=None) | 近 days 天按日名次序列（本地优先，可按歌手过滤，缺失用 remote_ranks 平台历史补位，含 source） | routes.get_trend | storage.load_history | 7 参 | list[dict] | 已实现
 backend/services/chat.py | _last_user_message(messages) | 取对话最后一条用户消息 | chat_reply | 无 | list[dict] | str | 已实现
-backend/services/chat.py | _retrieval_context(question, all_records, limit=60) | 跨榜检索：命中歌手/歌名 + 各榜榜首速览 | chat_reply | 无 | 3 参 | str | 已实现
+backend/services/chat.py | _match_records(text, all_records, limit) | 按文本匹配全库记录中的歌名/歌手 | _retrieval_context | 无 | str, list, int | list[SongRecord] | 已实现
+backend/services/chat.py | _retrieval_context(question, all_records, history_loader=None, limit=60) | 跨榜检索 + 近 7 天快照名次 + 各榜收录歌曲数 + 各榜榜首速览 | chat_reply | _match_records | 4 参 | str | 已实现
 backend/services/chat.py | _chart_context(platform, chart_name, fetched_at, records) | 拼榜单全量上下文文本给大模型 | chat_reply | 无 | 4 参 | str | 已实现
-backend/services/chat.py | chat_reply(config, platform, chart_key, chart_name, fetched_at, records, messages, all_records=None) | 多轮榜单问答，含全库检索；无 Key 报 402 / 上游失败报错（不兜底） | routes.post_chat | requests, mlnlog | 8 参 | dict | 已实现
+backend/services/chat.py | _upstream_error_message(response) | 从大模型错误响应提取简短信息（不含密钥） | chat_reply | 无 | Response | str | 已实现
+backend/services/chat.py | chat_reply(config, platform, chart_key, chart_name, fetched_at, records, messages, all_records=None, history_loader=None) | 多轮榜单问答，含全库检索、近 7 天趋势上下文；无 Key 报 402 / 上游失败报错（不兜底） | routes.post_chat | requests, mlnlog | 9 参 | dict | 已实现
 backend/api/routes.py | get_charts() | GET /api/charts | 前端 listCharts | registry.list_all_charts | 无 | JSON | 已实现
-backend/api/routes.py | post_crawl() | POST /api/crawl | 前端 crawl | crawler.crawl_charts | body.charts | JSON | 已实现
+backend/api/routes.py | post_crawl() | POST /api/crawl（手动立即抓取） | API 调试/手动调用 | crawler.crawl_charts | body.charts | JSON | 已实现
+backend/api/routes.py | post_selection() | POST /api/selection（同步勾选给后台调度器） | 前端 setSelection | registry.resolve_charts, crawl_scheduler.set_selection | body.charts | JSON | 已实现
 backend/api/routes.py | get_rankings() | GET /api/rankings | 前端 getRankings | storage.load_latest, _records_from_df, analysis.summarize_chart | query platform, chart_key | JSON | 已实现
 backend/api/routes.py | get_trend() | GET /api/trend（支持 artist；QQ/酷狗按需历史回填，网易云仅本地，返回 note） | 前端 App.vue | analysis.song_trend, registry.get_adapters, adapter.fetch_song_history | query platform, chart_key, title, artist?, days? | JSON | 已实现
 backend/api/routes.py | get_compare() | GET /api/compare | 前端 getCompare | analysis.cross_platform_compare | 无 | JSON | 已实现
-backend/api/routes.py | get_status() | GET /api/status | 前端 getStatus | storage.get_last_updated | 无 | JSON | 已实现
+backend/api/routes.py | get_status() | GET /api/status（最新数据时间 + 调度状态快照） | 前端 getStatus | storage.get_last_updated, crawl_scheduler.snapshot | 无 | JSON | 已实现
 backend/api/routes.py | _records_from_df(df, platform, chart_key) | DataFrame 转 SongRecord 并带榜单名/更新时间 | get_rankings, post_chat | models | df, str, str | tuple | 已实现
 backend/api/routes.py | post_chat() | POST /api/chat | 前端 chat | storage.load_all_latest, chat.chat_reply | body platform/chart_key/messages | JSON | 已实现
+backend/app.py | _resolve_path(path) | 配置相对路径按项目根解析为绝对路径 | configure_logging, create_app | pathlib | str | str | 已实现
 backend/app.py | configure_logging(config) | 初始化 MlnLog（级别/日志文件） | create_app | logs/mlnlog.py | AppConfig | None | 已实现
 backend/app.py | register_static(app) | 托管 frontend/dist（SPA 回退 index.html） | create_app | Flask static | Flask | None | 已实现
 backend/app.py | create_app(config_path=None) | 应用工厂 | run.main | config.load_config, configure_logging, register_static, routes.bp | str? | Flask | 已实现
 
 # ---------- frontend ----------
 frontend/src/api/client.js | listCharts() | GET /api/charts | App.vue | http | 无 | Promise | 已实现
-frontend/src/api/client.js | crawl(selectedKeys) | POST /api/crawl | App.vue | http | string[] | Promise | 已实现
+frontend/src/api/client.js | setSelection(selectedKeys) | POST /api/selection | App.vue | http | string[] | Promise | 已实现
 frontend/src/api/client.js | getRankings(params) | GET /api/rankings | App.vue | http | {platform, chart_key} | Promise | 已实现
 frontend/src/api/client.js | getTrend(params) | GET /api/trend | App.vue | http | {platform, chart_key, title, artist?, days?} | Promise（含 note/points） | 已实现
 frontend/src/api/client.js | getCompare(params) | GET /api/compare | PlatformCompareChart | http | {batch_id?, min_platforms?} | Promise | 已实现

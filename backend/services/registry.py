@@ -3,7 +3,7 @@
 适配器注册表模块
 
 管理平台 → 适配器实例的映射，汇总全部可选榜单，解析前端提交的勾选 key（platform:chart_key）。
-被 api/routes.py（/api/charts）与 services/crawler.py 调用。
+被 api/routes.py（/api/charts、/api/selection）与 services/crawler.py 调用。
 
 作者：
     @Wujee001
@@ -80,7 +80,7 @@ def list_all_charts() -> list[ChartInfo]:
 def resolve_charts(selected: Optional[list[str]]) -> list[tuple[str, str]]:
     """把前端勾选的 key 列表解析成 (platform, chart_key) 列表；非法 key 忽略并 WARN。
 
-    调用者: api/routes.py :: post_crawl, services/crawler.py :: crawl_charts
+    调用者: api/routes.py :: post_crawl / post_selection, services/crawler.py :: crawl_charts
     说明: selected 为 None 或空 → WARN 并返回 []（不自动全抓，由调用方提示用户勾选）；
           key 不在合法清单或非字符串 → WARN 并跳过；重复 key 只保留第一次出现（保序）。
     日志: 非法/重复/空选/数量汇总。
